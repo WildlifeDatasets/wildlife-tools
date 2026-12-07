@@ -19,6 +19,15 @@ def get_hits(dataset0, dataset1):
     return gt_grid0 == gt_grid1
 
 
+def get_pair_indices(pairs: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    pairs = np.array(pairs)
+    if len(pairs) == 0:
+        raise ValueError("No pairs given. Use pairs=None to use all pairs.")
+    idx0 = pairs[:, 0]
+    idx1 = pairs[:, 1]
+    return idx0, idx1
+
+
 class SimilarityPipeline:
     """
     Implements pipeline for matching and calculating similarity scores between two image datasets.
@@ -106,10 +115,8 @@ class SimilarityPipeline:
         score = self.matcher(features0, features1, pairs=pairs)
 
         hits = get_hits(features0, features1)
-        if pairs is not None and len(pairs) > 0:
-            pairs = np.array(pairs)
-            idx0 = pairs[:, 0]
-            idx1 = pairs[:, 1]
+        if pairs is not None:
+            idx0, idx1 = get_pair_indices(pairs)
             self.calibration.fit(score[idx0, idx1], hits[idx0, idx1])
         else:
             self.calibration.fit(score.flatten(), hits.flatten())
@@ -138,10 +145,8 @@ class SimilarityPipeline:
         score = self.matcher(features0, features1, pairs=pairs)
 
         if self.calibration is not None:
-            if pairs is not None and len(pairs) > 0:
-                pairs = np.array(pairs)
-                idx0 = pairs[:, 0]
-                idx1 = pairs[:, 1]
+            if pairs is not None:
+                idx0, idx1 = get_pair_indices(pairs)
                 score[idx0, idx1] = self.calibration.predict(score[idx0, idx1])
             else:
                 score = self.calibration.predict(score.flatten()).reshape(score.shape)
