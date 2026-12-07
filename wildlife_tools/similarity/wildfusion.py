@@ -83,16 +83,18 @@ class SimilarityPipeline:
         else:
             return dataset
 
-    def fit_calibration(self, dataset0: ImageDataset, dataset1: ImageDataset):
+    def fit_calibration(self, dataset0: ImageDataset, dataset1: ImageDataset, pairs: np.ndarray | None = None):
         """
         Fit the calibration model using given two image datasets.
-        Fitting the calibration model uses all possible pairs of images from the two datasets.
+        Fitting the calibration model uses all possible pairs of images from the two datasets,
+        or only `pairs` if provided.
         Input scores are similarity scores calculated by the matcher.
         Binary input labels are based on ground truth labels (identity is the same or not).
 
         Args:
             dataset0 (ImageDataset): The first dataset (e.g., part of training set).
             dataset1 (ImageDataset): The second dataset (e.g., part of training set).
+            pairs (np.ndarray | None, optional): Pairs of indexes to fit on. If None, all pairs are used.
 
         """
 
@@ -101,10 +103,16 @@ class SimilarityPipeline:
 
         features0 = self.get_feature_dataset(dataset0)
         features1 = self.get_feature_dataset(dataset1)
-        score = self.matcher(features0, features1)
+        score = self.matcher(features0, features1, pairs=pairs)
 
         hits = get_hits(features0, features1)
-        self.calibration.fit(score.flatten(), hits.flatten())
+        if pairs is None:
+            self.calibration.fit(score.flatten(), hits.flatten())
+        else:
+            pairs = np.array(pairs)
+            idx0 = pairs[:, 0]
+            idx1 = pairs[:, 1]
+            self.calibration.fit(score[idx0, idx1], hits[idx0, idx1])
         self.calibration_done = True
 
     def __call__(self, dataset0: ImageDataset, dataset1: ImageDataset, pairs: np.ndarray | None = None) -> np.ndarray:
@@ -172,20 +180,21 @@ class WildFusion:
         self.priority_pipeline = priority_pipeline
         self.pair_selector = pair_selector if pair_selector is not None else TopkPairSelector()
 
-    def fit_calibration(self, dataset0: ImageDataset, dataset1: ImageDataset):
+    def fit_calibration(self, dataset0: ImageDataset, dataset1: ImageDataset, pairs: np.ndarray | None = None):
         """
         Fit the all calibration models for all matchers in `calibrated_pipelines`.
 
         Args:
             dataset0 (ImageDataset): The first dataset (e.g., part of training set).
             dataset1 (ImageDataset): The second dataset (e.g., part of training set).
+            pairs (np.ndarray | None, optional): Pairs of indexes to fit on. If None, all pairs are used.
         """
 
         for matcher in self.calibrated_pipelines:
-            matcher.fit_calibration(dataset0, dataset1)
+            matcher.fit_calibration(dataset0, dataset1, pairs=pairs)
 
         if (self.priority_pipeline is not None) and (self.priority_pipeline.calibration is not None):
-            self.priority_pipeline.fit_calibration(dataset0, dataset1)
+            self.priority_pipeline.fit_calibration(dataset0, dataset1, pairs=pairs)
 
     def get_priority_pairs(
         self,
