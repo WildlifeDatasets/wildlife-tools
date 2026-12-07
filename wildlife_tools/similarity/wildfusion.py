@@ -106,13 +106,13 @@ class SimilarityPipeline:
         score = self.matcher(features0, features1, pairs=pairs)
 
         hits = get_hits(features0, features1)
-        if pairs is None:
-            self.calibration.fit(score.flatten(), hits.flatten())
-        else:
+        if pairs is not None and len(pairs) > 0:
             pairs = np.array(pairs)
             idx0 = pairs[:, 0]
             idx1 = pairs[:, 1]
             self.calibration.fit(score[idx0, idx1], hits[idx0, idx1])
+        else:
+            self.calibration.fit(score.flatten(), hits.flatten())
         self.calibration_done = True
 
     def __call__(self, dataset0: ImageDataset, dataset1: ImageDataset, pairs: np.ndarray | None = None) -> np.ndarray:
@@ -138,7 +138,7 @@ class SimilarityPipeline:
         score = self.matcher(features0, features1, pairs=pairs)
 
         if self.calibration is not None:
-            if pairs is not None:
+            if pairs is not None and len(pairs) > 0:
                 pairs = np.array(pairs)
                 idx0 = pairs[:, 0]
                 idx1 = pairs[:, 1]
