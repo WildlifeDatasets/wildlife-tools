@@ -103,7 +103,7 @@ class BasicTrainer:
         accumulation_steps: int = 1,
         epoch_callback: EpochCallback | None = None,
     ):
-        check_dataset_output(dataset, check_label=True)
+        check_dataset_output(dataset)
         self.dataset = dataset
         self.model = model.to(device)
         self.objective = objective.to(device)

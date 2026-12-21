@@ -58,26 +58,31 @@ def backbone():
 
 
 @pytest.fixture(scope="session")
-def dataset(metadata):
-    return ImageDataset(**metadata)
+def wd_dataset(metadata):
+    return datasets.WildlifeDataset(metadata["root"], metadata["metadata"])
 
 
 @pytest.fixture(scope="session")
-def dataset_deep(metadata):
+def dataset(wd_dataset):
+    return ImageDataset(wd_dataset)
+
+
+@pytest.fixture(scope="session")
+def dataset_deep(wd_dataset):
     transform = T.Compose([T.Resize([224, 224]), T.ToTensor()])
-    return ImageDataset(**metadata, transform=transform)
+    return ImageDataset(wd_dataset, transform=transform)
 
 
 @pytest.fixture(scope="session")
-def dataset_lightglue(metadata):
+def dataset_lightglue(wd_dataset):
     transform = T.Compose([T.Resize([224, 224]), T.ToTensor()])
-    return ImageDataset(**metadata, transform=transform)
+    return ImageDataset(wd_dataset, transform=transform)
 
 
 @pytest.fixture(scope="session")
-def dataset_loftr(metadata):
+def dataset_loftr(wd_dataset):
     transform = T.Compose([T.Resize([224, 224]), T.Grayscale(), T.ToTensor()])
-    return ImageDataset(**metadata, transform=transform, load_label=True)
+    return ImageDataset(wd_dataset, transform=transform)
 
 
 @pytest.fixture(scope="session")
@@ -153,19 +158,11 @@ def similarity_deep(features_deep):
 
 
 @pytest.fixture(scope="session")
-def wd_dataset(metadata):
-    return datasets.WildlifeDataset(metadata["root"], metadata["metadata"], load_label=True, factorize_label=True)
-
-
-@pytest.fixture(scope="session")
 def wd_dataset_deep(metadata):
     transform = T.Compose([T.Resize([224, 224]), T.ToTensor()])
-    return datasets.WildlifeDataset(
-        metadata["root"], metadata["metadata"], transform=transform, load_label=True, factorize_label=True
-    )
+    return ImageDataset(datasets.WildlifeDataset(metadata["root"], metadata["metadata"], view="crop_black"), transform=transform)
 
 
 @pytest.fixture(scope="session")
 def wd_dataset_deep_no_labels(metadata):
-    transform = T.Compose([T.Resize([224, 224]), T.ToTensor()])
-    return datasets.WildlifeDataset(metadata["root"], metadata["metadata"], transform=transform)
+    return datasets.WildlifeDataset(metadata["root"], metadata["metadata"])

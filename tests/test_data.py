@@ -3,16 +3,17 @@ import os
 import pytest
 from PIL.Image import Image
 from torch import Tensor
+from wildlife_datasets.datasets import WildlifeDataset
 
-from wildlife_tools.data import FeatureDataset, WildlifeDataset
+from wildlife_tools.data import FeatureDataset, ImageDataset
 
-load_options_ok = ["full", "crop_black"]
-load_options_error = ["full_mask", "full_hide", "bbox", "bbox_mask", "bbox_hide"]
+load_options_ok = [None, "crop_black"]
+load_options_error = ["foreground", "background", "bbox", "foreground_crop", "background_crop"]
 
 
 @pytest.mark.parametrize("img_load", load_options_ok)
 def test_wildlife_dataset_img_load_ok(metadata, img_load):
-    dataset = WildlifeDataset(**metadata, img_load=img_load)
+    dataset = ImageDataset(WildlifeDataset(metadata["root"], metadata["metadata"], view=img_load))
     assert len(dataset) == 4
     assert isinstance(dataset[0][0], Image)
     assert isinstance(dataset.num_classes, int)
@@ -21,15 +22,7 @@ def test_wildlife_dataset_img_load_ok(metadata, img_load):
 @pytest.mark.parametrize("img_load", load_options_error)
 def test_wildlife_dataset_img_load_error(metadata, img_load):
     with pytest.raises(ValueError):
-        dataset = WildlifeDataset(**metadata, img_load=img_load)
-        dataset[0]
-
-
-def test_wildlife_dataset_no_label(metadata):
-    dataset = WildlifeDataset(**metadata, load_label=False)
-    assert len(dataset) == 4
-    assert isinstance(dataset[0], Image)
-    assert isinstance(dataset.num_classes, int)
+        WildlifeDataset(metadata["root"], metadata["metadata"], view=img_load)
 
 
 def test_deep_feature_dataset(dataset, features_deep):
@@ -58,4 +51,4 @@ def test_wildlife_datasets_load1(wd_dataset_deep):
 
 def test_wildlife_datasets_load2(wd_dataset_deep_no_labels):
     assert len(wd_dataset_deep_no_labels) == 4
-    assert isinstance(wd_dataset_deep_no_labels[0], Tensor)
+    assert isinstance(wd_dataset_deep_no_labels[0].image, Image)

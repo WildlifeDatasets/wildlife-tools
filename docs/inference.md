@@ -6,10 +6,11 @@ Feature extractors extract feature vectors from images. These features are used 
 
 ### Create dataset
 
-The simplest way is to use some dataset from the [WildlifeDataset](https://github.com/WildlifeDatasets/wildlife-datasets) library. Here, we use the [MacaqueFaces](https://github.com/clwitham/MacaqueFaces/) dataset. We specify that we want to apply transform `transform`. It is also possible to [load bounding boxes](https://wildlifedatasets.github.io/wildlife-datasets/wildlife_dataset/) or segmentation masks if provided.
+The simplest way is to use some dataset from the [WildlifeDataset](https://github.com/WildlifeDatasets/wildlife-datasets) library. Here, we use the [MacaqueFaces](https://github.com/clwitham/MacaqueFaces/) dataset. We wrap it by `ImageDataset`, which returns the image and its integer label, and applies the torchvision transform `transform`. It is also possible to [load bounding boxes](https://wildlifedatasets.github.io/wildlife-datasets/wildlife_dataset/) or segmentation masks if provided, for example by `MacaqueFaces(root, view="bbox")`. This view is applied before the transform from `ImageDataset`.
 
 ```Python
-from wildlife_datasets.datasets import MacaqueFaces 
+from wildlife_datasets.datasets import MacaqueFaces
+from wildlife_tools.data import ImageDataset
 import torchvision.transforms as T
 
 root = "data/MacaqueFaces"
@@ -20,12 +21,8 @@ transform = T.Compose([
 ])
 
 MacaqueFaces.get_data(root)
-dataset = MacaqueFaces(
-    root,
-    transform=transform,
-    load_label=True,
-    factorize_label=True,
-)
+wildlife_dataset = MacaqueFaces(root)
+dataset = ImageDataset(wildlife_dataset, transform=transform)
 ```
 
 Optionally, split the dataset into the database and query sets. The following split is performed so that both sets contains two individuals, each with ten images.

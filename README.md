@@ -105,23 +105,23 @@ pip install -e .
 
 ## Example
 ### 1. Create `ImageDataset` 
-Using metadata from `wildlife-datasets`, create `ImageDataset` object for the MacaqueFaces dataset.
+Wrap the MacaqueFaces dataset from `wildlife-datasets` by `ImageDataset`.
 
 ```Python
 from wildlife_datasets.datasets import MacaqueFaces
 from wildlife_tools.data import ImageDataset
 import torchvision.transforms as T
 
-metadata = MacaqueFaces('datasets/MacaqueFaces')
+wildlife_dataset = MacaqueFaces('datasets/MacaqueFaces')
 transform = T.Compose([T.Resize([224, 224]), T.ToTensor(), T.Normalize(mean=(0.485, 0.456, 0.406), std=(0.229, 0.224, 0.225))])
-dataset = ImageDataset(metadata.df, metadata.root, transform=transform)
+dataset = ImageDataset(wildlife_dataset, transform=transform)
 ```
 
-Optionally, split metadata into subsets. In this example, query is first 100 images and rest are in database.
+Optionally, split the dataset into subsets. In this example, query is first 100 images and rest are in database.
 
 ```Python
-dataset_database = ImageDataset(metadata.df.iloc[100:,:], metadata.root, transform=transform)
-dataset_query = ImageDataset(metadata.df.iloc[:100,:], metadata.root, transform=transform)
+dataset_database = dataset.get_subset(range(100, len(dataset)))
+dataset_query = dataset.get_subset(range(100))
 ```
 
 ### 2. Extract features

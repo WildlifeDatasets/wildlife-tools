@@ -1,7 +1,6 @@
 import numpy as np
 import pytest
 
-from wildlife_tools.data import ImageDataset
 from wildlife_tools.similarity import CollectCountsRansac, CosineSimilarity, MatchLOFTR
 from wildlife_tools.similarity.pairwise.collectors import Collector
 
@@ -43,11 +42,7 @@ def test_match_loftr_cached(dataset_loftr, cache_dir):
     assert np.isnan(output_pairs[0, 0])
 
     order = [1, 2, 3, 0]
-    dataset_reordered = ImageDataset(
-        metadata=dataset_loftr.metadata.iloc[order].reset_index(drop=True),
-        root=dataset_loftr.root,
-        transform=dataset_loftr.transform,
-    )
+    dataset_reordered = dataset_loftr.get_subset(order)
     output_reordered = similarity(dataset_loftr, dataset_reordered)
     assert np.array_equal(output[:, order], output_reordered, equal_nan=True)
 
