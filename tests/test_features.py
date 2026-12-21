@@ -25,7 +25,9 @@ def check_local_features(features0, features1):
         assert np.array_equal(f1["descriptors"], f2["descriptors"])
 
 
-def test_features_deep(dataset_deep, extractor):
+@pytest.mark.parametrize("dataset_name", ["dataset_deep", "dataset_deep_view"])
+def test_features_deep(dataset_name, extractor, request):
+    dataset_deep = request.getfixturevalue(dataset_name)
     output = extractor(dataset_deep)
     assert isinstance(output, FeatureDataset)
     assert len(output) == len(dataset_deep)
@@ -44,13 +46,13 @@ def test_deep_features_cached_identity(dataset_deep, extractor, extractor_cached
     assert np.array_equal(features0.features, features1.features)
 
 
-def test_deep_features_cached_split(wd_dataset_deep, extractor_cached):
+def test_deep_features_cached_split(dataset_deep, extractor_cached):
     m = 1
-    n = len(wd_dataset_deep)
+    n = len(dataset_deep)
 
-    features_all = extractor_cached(wd_dataset_deep)
-    dataset0 = wd_dataset_deep.get_subset(range(0, m))
-    dataset1 = wd_dataset_deep.get_subset(range(m, n))
+    features_all = extractor_cached(dataset_deep)
+    dataset0 = dataset_deep.get_subset(range(0, m))
+    dataset1 = dataset_deep.get_subset(range(m, n))
     features0 = extractor_cached(dataset0)
     features1 = extractor_cached(dataset1)
     assert np.array_equal(features0.features, features_all.features[:m])
@@ -63,13 +65,13 @@ def test_local_features_cached_identity(dataset_deep, extractor_aliked, extracto
     check_local_features(features0.features, features1.features)
 
 
-def test_local_features_cached_split(wd_dataset_deep, extractor_aliked_cached):
+def test_local_features_cached_split(dataset_deep, extractor_aliked_cached):
     m = 1
-    n = len(wd_dataset_deep)
+    n = len(dataset_deep)
 
-    features_all = extractor_aliked_cached(wd_dataset_deep)
-    dataset0 = wd_dataset_deep.get_subset(range(0, m))
-    dataset1 = wd_dataset_deep.get_subset(range(m, n))
+    features_all = extractor_aliked_cached(dataset_deep)
+    dataset0 = dataset_deep.get_subset(range(0, m))
+    dataset1 = dataset_deep.get_subset(range(m, n))
     features0 = extractor_aliked_cached(dataset0)
     features1 = extractor_aliked_cached(dataset1)
     check_local_features(features0.features, features_all.features[:m])
@@ -113,14 +115,6 @@ def test_pad_features_enough_keypoints():
     assert pad_features(features, 5, torch.tensor([50, 30])) is features
 
 
-# Compatibility with wildlife-datasets
-def test_wildlife_datasets_features1(wd_dataset_deep, extractor):
-    features = extractor(wd_dataset_deep)
-    assert isinstance(features, FeatureDataset)
-    assert len(features) == len(wd_dataset_deep)
-    assert len(features[0][0]) == 768
-
-
-def test_wildlife_datasets_features2(wd_dataset_deep_no_labels, extractor):
+def test_extractor_rejects_raw_wildlife_dataset(wd_dataset_raw, extractor):
     with pytest.raises(ValueError):
-        extractor(wd_dataset_deep_no_labels)
+        extractor(wd_dataset_raw)

@@ -42,13 +42,14 @@ def test_local_feature_dataset_save_load(dataset, features_aliked):
     os.remove("test.pkl")
 
 
-# Compatibility with wildlife-datasets
-def test_wildlife_datasets_load1(wd_dataset_deep):
-    assert len(wd_dataset_deep) == 4
-    assert isinstance(wd_dataset_deep[0][0], Tensor)
-    assert isinstance(wd_dataset_deep.num_classes, int)
+@pytest.mark.parametrize("dataset_name", ["dataset_deep", "dataset_deep_view"])
+def test_image_dataset_load(dataset_name, request):
+    dataset = request.getfixturevalue(dataset_name)
+    assert len(dataset) == 4
+    assert isinstance(dataset[0][0], Tensor)
+    assert isinstance(dataset.num_classes, int)
 
 
-def test_wildlife_datasets_load2(wd_dataset_deep_no_labels):
-    assert len(wd_dataset_deep_no_labels) == 4
-    assert isinstance(wd_dataset_deep_no_labels[0].image, Image)
+def test_raw_wildlife_dataset_load(wd_dataset_raw):
+    assert len(wd_dataset_raw) == 4
+    assert isinstance(wd_dataset_raw[0].image, Image)

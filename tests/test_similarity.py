@@ -81,10 +81,3 @@ def test_match_loftr_apply_fine(dataset_loftr):
     keypoints_differ = [not np.allclose(c["kpts1"], f["kpts1"]) for c, f in zip(coarse, fine) if len(c["kpts1"])]
     assert any(keypoints_differ)
 
-
-# Compatibility with wildlife-datasets
-def test_wildlife_datasets_similarity(wd_dataset_deep, extractor):
-    features = extractor(wd_dataset_deep)
-    method = CosineSimilarity()
-    output = method(features, features)
-    assert output.shape == (4, 4)

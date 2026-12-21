@@ -74,6 +74,13 @@ def dataset_deep(wd_dataset):
 
 
 @pytest.fixture(scope="session")
+def dataset_deep_view(metadata):
+    wd_dataset = datasets.WildlifeDataset(metadata["root"], metadata["metadata"], view="crop_black")
+    transform = T.Compose([T.Resize([224, 224]), T.ToTensor()])
+    return ImageDataset(wd_dataset, transform=transform)
+
+
+@pytest.fixture(scope="session")
 def dataset_lightglue(wd_dataset):
     transform = T.Compose([T.Resize([224, 224]), T.ToTensor()])
     return ImageDataset(wd_dataset, transform=transform)
@@ -158,11 +165,5 @@ def similarity_deep(features_deep):
 
 
 @pytest.fixture(scope="session")
-def wd_dataset_deep(metadata):
-    transform = T.Compose([T.Resize([224, 224]), T.ToTensor()])
-    return ImageDataset(datasets.WildlifeDataset(metadata["root"], metadata["metadata"], view="crop_black"), transform=transform)
-
-
-@pytest.fixture(scope="session")
-def wd_dataset_deep_no_labels(metadata):
+def wd_dataset_raw(metadata):
     return datasets.WildlifeDataset(metadata["root"], metadata["metadata"])
