@@ -6,8 +6,9 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from PIL import Image
-from wildlife_datasets.datasets import WildlifeDataset
+from wildlife_datasets.datasets import DatasetImage, WildlifeDataset
 
+ItemTransform = Callable[[DatasetImage], Image.Image]
 Transform = Callable[[Image.Image], Any]
 
 
@@ -16,12 +17,15 @@ class ImageDataset:
     PyTorch-style wrapper of `WildlifeDataset` from the wildlife-datasets library.
 
     The view of `dataset` is applied first and crops or masks the image (e.g. `"bbox"` or `"foreground_crop"`).
-    The transform of this class is applied second to the resulting image and prepares the model input
-    (e.g. torchvision transforms).
+    The item transform is applied second. It gets the whole item, including its mask and bounding box, and returns
+    an image. Use it with `view=None` for random crops or background removal during training.
+    The transform is applied last to the resulting image and prepares the model input (e.g. torchvision transforms).
 
     Args:
         dataset (WildlifeDataset): Dataset providing images and metadata.
         transform (Transform | None, optional): A function that takes in a PIL image and returns its transformed version.
+        item_transform (ItemTransform | None, optional): A function that takes in a `DatasetImage` and returns a PIL image.
+            If None, the image of the item is used.
 
     Attributes:
         labels (np.ndarray): An integers array of ordinal encoding of labels.
@@ -34,9 +38,11 @@ class ImageDataset:
         self,
         dataset: WildlifeDataset,
         transform: Transform | None = None,
+        item_transform: ItemTransform | None = None,
     ):
         self.dataset = dataset
         self.transform = transform
+        self.item_transform = item_transform
         labels = dataset.metadata[dataset.col_label]
         self.labels, self.labels_map = pd.factorize(labels)
 
@@ -60,14 +66,22 @@ class ImageDataset:
         return len(self.dataset)
 
     def __getitem__(self, idx: int) -> tuple[Any, int]:
-        img = self.dataset[idx].image
+        item = self.dataset[idx]
+        if self.item_transform:
+            img = self.item_transform(item)
+        else:
+            img = item.image
         if self.transform:
             img = self.transform(img)
         return img, self.labels[idx]
 
     def get_subset(self, idx: Sequence[int] | Sequence[bool] | pd.Series | pd.Index) -> "ImageDataset":
         subset = self.dataset.get_subset(idx)
-        return ImageDataset(subset, transform=self.transform)
+        return ImageDataset(
+            subset,
+            transform=self.transform,
+            item_transform=self.item_transform,
+        )
 
 
 class FeatureDataset:
