@@ -1,9 +1,11 @@
+import pickle
+
 import numpy as np
 import pytest
 import torch
 
 from wildlife_tools.data import FeatureDataset
-from wildlife_tools.features import DataToMemory
+from wildlife_tools.features import DataToMemory, DeepFeatures
 from wildlife_tools.features.local_utils import pad_features
 
 
@@ -42,6 +44,30 @@ def test_deep_features_cached_identity(dataset_deep, extractor, extractor_cached
     features0 = extractor(dataset_deep)
     features1 = extractor_cached(dataset_deep)
     assert np.array_equal(features0.features, features1.features)
+
+
+def test_cached_feature_stores_only_one_image(dataset_deep, tmp_path):
+    extractor = DeepFeatures(torch.nn.AdaptiveAvgPool2d(1), cache_path=tmp_path, num_workers=0)
+    features = extractor(dataset_deep).features
+    with extractor._open_env() as env, env.begin() as txn:
+        for i, expected in enumerate(features):
+            entry = pickle.loads(txn.get(extractor.get_key(dataset_deep, i).encode()))
+            assert np.array_equal(entry, expected)
+            assert entry.untyped_storage().nbytes() == expected.nbytes
+
+
+def test_cached_local_features_release_old_batch_storage(dataset_deep, random_aliked_cls, tmp_path):
+    extractor = random_aliked_cls(cache_path=tmp_path, num_workers=0)
+    batch = torch.arange(len(dataset_deep) * 12).reshape(len(dataset_deep), 3, 4)
+    with extractor._open_env() as env, env.begin(write=True) as txn:
+        for i, row in enumerate(batch):
+            # Older caches pickled views backed by the entire batch.
+            txn.put(extractor.get_key(dataset_deep, i).encode(), pickle.dumps({"descriptors": row}))
+
+    for features, row in zip(extractor(dataset_deep).features, batch):
+        descriptors = features["descriptors"]
+        assert torch.equal(descriptors, row)
+        assert descriptors.untyped_storage().nbytes() == row.numel() * row.element_size()
 
 
 def test_deep_features_cached_split(wd_dataset_deep, extractor_cached):
