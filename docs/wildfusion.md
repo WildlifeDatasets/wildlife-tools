@@ -125,6 +125,9 @@ similarity = wildfusion(query, database)
 ### Example - WildFusion with shortlist
 Cosine similarity of MegaDescriptor features is used to construct the shortlist. Then, after 
 calibration, WildFusion is run with a budget of 100 score calculations per query image.
+The result has one row per query and one column per database image. Scores outside the shortlist
+are `-np.inf`, including when a matcher computes all pairs internally. The same applies when passing
+an explicit list of `pairs` to WildFusion.
 
 
 ```python

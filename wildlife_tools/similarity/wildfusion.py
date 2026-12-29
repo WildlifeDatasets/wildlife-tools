@@ -241,6 +241,7 @@ class WildFusion:
         Returns:
             score_combined (np.ndarray): 2D array of similarity scores between the query and database images.
                         If `calibration` is provided, returns the calibrated similarity scores.
+                        Pairs outside the shortlist or the supplied `pairs` receive `-np.inf`.
         """
 
         if B is not None:
@@ -252,4 +253,10 @@ class WildFusion:
 
         score_combined = np.mean(scores, axis=0)
         score_combined = np.where(np.isnan(score_combined), -np.inf, score_combined)
+        if pairs is not None:
+            # Dense matchers such as cosine similarity also return raw scores outside the shortlist.
+            indices = get_pair_indices(pairs)
+            selected = score_combined[indices]
+            score_combined.fill(-np.inf)
+            score_combined[indices] = selected
         return score_combined
