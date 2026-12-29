@@ -38,6 +38,11 @@ pipeline.fit_calibration(calibration_dataset1, calibration_dataset2)
 scores = pipeline(query, database)
 ```
 
+To fit on a subset, pass an array of (query index, database index) pairs to
+`pipeline.fit_calibration(calibration_dataset1, calibration_dataset2, pairs=pairs)`.
+Only the selected labels are compared, in the order given. Some matchers, such as
+`CosineSimilarity`, still compute the full score matrix.
+
 
 
 
