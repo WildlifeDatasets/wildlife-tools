@@ -201,9 +201,9 @@ output = matcher(dataset_query, dataset_database)
 The `similarity.calibration` module offers tools to improve the interpretability and utility of similarity scores by calibrating them. Calibration allows similarity scores to be interpreted as probabilities, making them suitable for confidence assessments and thresholding. This also enables the effective ensemble of multiple scores by mapping them onto a common probabilistic scale. We implemented calibration methods
 
   - `LogisticCalibration`: Uses logistic regression to map similarity scores to probabilities, providing a smooth and parametric approach to calibration.
-  - `IsotonicCalibration`: A non-parametric approach that fits isotonic regression. Conceptually similar to score binning.
+  - `IsotonicCalibration`: A non-parametric approach that fits isotonic regression. If the fitted scores have only one distinct value, the calibration uses the observed hit rate without interpolation.
 
-The `reliability_diagram` function allows for visual comparison of calibrated and uncalibrated scores. This tool is helpful for assessing calibration quality, as it visualizes how well the predicted probabilities align with observed outcomes.
+The `reliability_diagram` function allows for visual comparison of calibrated and uncalibrated scores. This tool is helpful for assessing calibration quality, as it visualizes how well the predicted probabilities align with observed outcomes. Probabilities of 0 and 1 count toward the first and last bins. Empty bins are left blank.
 
 ```python
 from wildlife_tools.similarity.calibration import IsotonicCalibration
