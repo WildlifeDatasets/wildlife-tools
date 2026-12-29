@@ -83,6 +83,25 @@ def test_deep_features_cached_split(wd_dataset_deep, extractor_cached):
     assert np.array_equal(features1.features, features_all.features[m:])
 
 
+@pytest.mark.parametrize("complete", [False, True])
+def test_feature_cache_skips_cached_images(wd_dataset_deep, tmp_path, complete):
+    dataset = wd_dataset_deep.get_subset(range(len(wd_dataset_deep)))
+    model = torch.nn.AdaptiveAvgPool2d(1)
+    expected = DeepFeatures(model, num_workers=0)(dataset).features
+
+    extractor = DeepFeatures(model, num_workers=0, cache_path=tmp_path)
+    cached = range(len(dataset) if complete else 1)
+    extractor(dataset.get_subset(cached))
+    dataset.metadata.loc[cached, "path"] = "offline.jpg"
+    assert np.array_equal(extractor(dataset).features, expected)
+
+
+def test_feature_cache_validates_missing_images(wd_dataset_deep_no_labels, tmp_path):
+    extractor = DeepFeatures(torch.nn.Identity(), num_workers=0, cache_path=tmp_path)
+    with pytest.raises(ValueError, match="load_label=True"):
+        extractor(wd_dataset_deep_no_labels)
+
+
 def test_local_features_cached_identity(dataset_deep, extractor_aliked, extractor_aliked_cached):
     features0 = extractor_aliked(dataset_deep)
     features1 = extractor_aliked_cached(dataset_deep)

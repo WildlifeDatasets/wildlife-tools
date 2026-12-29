@@ -218,7 +218,6 @@ class FeatureCacheMixin(CacheMixin, ModelMixin, ABC, Generic[TDict, TFeature, TM
             feature_dataset (FeatureDataset): A FeatureDataset containing the extracted features
         """
 
-        check_dataset_output(dataset, check_label=False)
         features = self.extract_with_cache(dataset)
 
         return FeatureDataset(
@@ -231,6 +230,7 @@ class FeatureCacheMixin(CacheMixin, ModelMixin, ABC, Generic[TDict, TFeature, TM
 
         # Handle the case when cache is not required
         if self.cache_path is None:
+            check_dataset_output(dataset, check_label=False)
             loader = self.make_loader(dataset)
             feats = []
             with self.model_on_device():
@@ -252,6 +252,7 @@ class FeatureCacheMixin(CacheMixin, ModelMixin, ABC, Generic[TDict, TFeature, TM
             if missing:
                 # Define loader on the missing entries
                 subset = torch.utils.data.Subset(dataset, missing)
+                check_dataset_output(subset, check_label=False)
                 loader = self.make_loader(subset)
 
                 # Load the missing entries
