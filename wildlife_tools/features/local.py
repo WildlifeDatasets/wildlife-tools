@@ -1,3 +1,5 @@
+import math
+
 import kornia.feature as KF
 import torch
 
@@ -452,5 +454,9 @@ class SiftExtractor(LocalFeatureExtractor):
     def extract(self, images: torch.Tensor) -> list[dict[str, torch.Tensor]]:
         lafs, responses, descriptors = self.model(to_grayscale(images))
         features = laf_features(lafs, responses, descriptors)
+        for f in features:
+            f["scales"] = f["scales"] / 6.0
+            oris = -f["oris"]
+            f["oris"] = torch.where(oris <= -math.pi, oris + 2.0 * math.pi, oris)
         filled = KF.laf_is_filled(lafs)
         return [{k: v[mask] for k, v in f.items()} for f, mask in zip(features, filled)]
