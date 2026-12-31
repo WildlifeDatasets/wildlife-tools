@@ -12,10 +12,11 @@ Caching is disabled by default. It is enabled by setting `cache_path`.
 
 ## How it works
 
+- **Feature size.** Each image stores its own features. Older caches may contain a copy of the whole batch for each image. They still work, but existing entries are not rewritten. To save disk space, you can rebuild the features in a new cache.
 - **Storage.** The cache is an [LMDB](https://lmdb.readthedocs.io/) database stored in the directory `cache_path`. It is created on the first use. To clear the cache, delete the directory.
 - **Keys.** Features are stored under the `image_id` column of the dataset metadata. Matches are stored under the pair of `image_id`s of the query and database images. The order matters, so matching `(query, database)` and `(database, query)` are cached separately.
 - **Config check.** On the first use, the cache stores a config describing what it contains. On every later use, the current config is compared with the stored one, and a `ValueError` is raised if they differ. The config always contains the class name and `config_tag`. In addition, it contains the parameters of local feature extractors (such as `max_num_keypoints`) and the model settings of matchers (such as the LightGlue features or the LoFTR weights). For deep feature extractors, the model is not part of the config.
-- **Models are loaded only when needed.** If all results are already in the cache, the model is not loaded at all. Models are moved to the GPU only while they compute missing results.
+- **Models are loaded only when needed.** If all results are already in the cache, the model is not loaded at all. Models are moved to the GPU only while they compute missing results. Feature extractors only open images missing from the cache.
 
 ## Rules for using the cache
 

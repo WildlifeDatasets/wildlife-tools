@@ -20,6 +20,15 @@ TModel = TypeVar("TModel", bound=Sequence)  # torch.Tensor | list[dict]
 CONFIG_KEY = b"\x00__config__"
 
 
+def _compact_feature(entry):
+    """Keep only this image's storage when a feature is a view into a larger tensor."""
+    if isinstance(entry, dict):
+        return {k: _compact_feature(v) for k, v in entry.items()}
+    if isinstance(entry, torch.Tensor) and entry.untyped_storage().nbytes() > entry.numel() * entry.element_size():
+        return entry.clone()
+    return entry
+
+
 def open_lmdb(path: Path) -> lmdb.Environment:
     Path(path).mkdir(parents=True, exist_ok=True)
     return lmdb.open(
@@ -175,7 +184,7 @@ class FeatureCacheMixin(CacheMixin, ModelMixin, ABC, Generic[TDict, TFeature, TM
         self.device = device
 
     def _save_entry(self, txn: lmdb.Transaction, key: bytes, entry) -> None:
-        txn.put(key, pickle.dumps(entry, protocol=pickle.HIGHEST_PROTOCOL))
+        txn.put(key, pickle.dumps(_compact_feature(entry), protocol=pickle.HIGHEST_PROTOCOL))
 
     def make_loader(self, dataset: ImageDataset) -> torch.utils.data.DataLoader:
 
@@ -235,7 +244,7 @@ class FeatureCacheMixin(CacheMixin, ModelMixin, ABC, Generic[TDict, TFeature, TM
         with self._open_env() as env:
             # Determine missing entries
             missing = []
-            with env.begin() as txn:
+            with env.begin(buffers=True) as txn:
                 for i, k in enumerate(keys):
                     if txn.get(k.encode()) is None:
                         missing.append(i)
@@ -263,7 +272,8 @@ class FeatureCacheMixin(CacheMixin, ModelMixin, ABC, Generic[TDict, TFeature, TM
             with env.begin() as txn:
                 for k in keys:
                     val = txn.get(k.encode())
-                    outputs.append(pickle.loads(val))
+                    # Entries written by earlier versions can still hold the whole batch.
+                    outputs.append(_compact_feature(pickle.loads(val)))
 
         # Merge the extracted features
         return self.cat_features_dictionary(outputs)
