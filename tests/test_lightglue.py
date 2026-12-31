@@ -10,6 +10,7 @@ from wildlife_tools.features import (
     DiskExtractor,
     DoGHardNetExtractor,
     KeyNetAffNetHardNetExtractor,
+    SiftExtractor,
     XFeatExtractor,
 )
 from wildlife_tools.similarity import CollectCountsRansac, MatchLightGlue
@@ -19,6 +20,7 @@ pytestmark = pytest.mark.extra_models
 EXTRACTORS = {
     "disk": DiskExtractor,
     "aliked": AlikedExtractor,
+    "sift": SiftExtractor,
     "xfeat": XFeatExtractor,
     "dedodeb": partial(DeDoDeExtractor, descriptor="B"),
     "doghardnet": DoGHardNetExtractor,

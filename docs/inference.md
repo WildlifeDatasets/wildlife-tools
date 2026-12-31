@@ -112,6 +112,7 @@ Local feature extractors detect keypoints and compute their descriptors. They ar
 |---|---|
 | `AlikedExtractor` | `'aliked'` |
 | `DiskExtractor` | `'disk'` |
+| `SiftExtractor` | `'sift'` |
 | `XFeatExtractor` | `'xfeat'` |
 | `DeDoDeExtractor(descriptor='B')` | `'dedodeb'` |
 | `DeDoDeExtractor(descriptor='G')` | `'dedodeg'` |

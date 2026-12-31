@@ -50,8 +50,8 @@ Here’s a summary of recent updates and changes.
 
 
 - **Local features on Kornia:** Local feature extraction and LightGlue matching use [Kornia](https://kornia.readthedocs.io/) instead of gluefactory, so `wildlife-tools` has no git dependencies.
-    - Feature extraction methods: ALIKED, DISK, XFeat, DeDoDe, DoG+HardNet, KeyNet+AffNet+HardNet features
-    - SuperPoint and SIFT were removed. DoG+HardNet is a close replacement for SIFT.
+    - Feature extraction methods: ALIKED, DISK, SIFT, XFeat, DeDoDe, DoG+HardNet, KeyNet+AffNet+HardNet features
+    - SIFT uses the scale-space SIFT of Kornia. SuperPoint was removed.
     - Extractors support batches (`batch_size`) and multiple workers for data loading (`num_workers`).
 - **New Feature:** [Caching](https://wildlifedatasets.github.io/wildlife-tools/caching/) of extracted features and matches. Models are loaded only when needed and kept on the GPU only during computation.
 - **Python 3.11** or newer is required.
