@@ -209,7 +209,7 @@ class FeatureCacheMixin(CacheMixin, ModelMixin, ABC, Generic[TDict, TFeature, TM
             feature_dataset (FeatureDataset): A FeatureDataset containing the extracted features
         """
 
-        check_dataset_output(dataset, check_label=False)
+        check_dataset_output(dataset)
         features = self.extract_with_cache(dataset)
 
         return FeatureDataset(

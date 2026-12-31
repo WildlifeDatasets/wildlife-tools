@@ -19,7 +19,7 @@ class DataToMemory(FeatureExtractor):
         """Loads data from input dataset into array and returns them as a new FeatureDataset."""
 
         features = []
-        check_dataset_output(dataset, check_label=False)
+        check_dataset_output(dataset)
         for x, _ in tqdm(dataset, mininterval=1, ncols=100):
             features.append(x)
         return FeatureDataset(
