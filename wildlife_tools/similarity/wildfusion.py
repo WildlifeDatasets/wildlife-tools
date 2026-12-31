@@ -12,11 +12,9 @@ from .pair_selector import PairSelector, TopkPairSelector
 def get_hits(dataset0, dataset1):
     """Return grid of label correspondences given two labeled datasets."""
 
-    gt0 = dataset0.labels_string
-    gt1 = dataset1.labels_string
-    gt_grid0 = np.tile(gt0, (len(gt1), 1)).T
-    gt_grid1 = np.tile(gt1, (len(gt0), 1))
-    return gt_grid0 == gt_grid1
+    gt0 = np.asarray(dataset0.labels_string)
+    gt1 = np.asarray(dataset1.labels_string)
+    return gt0[:, None] == gt1[None, :]
 
 
 def get_pair_indices(pairs: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -114,11 +112,12 @@ class SimilarityPipeline:
         features1 = self.get_feature_dataset(dataset1)
         score = self.matcher(features0, features1, pairs=pairs)
 
-        hits = get_hits(features0, features1)
         if pairs is not None:
             idx0, idx1 = get_pair_indices(pairs)
-            self.calibration.fit(score[idx0, idx1], hits[idx0, idx1])
+            hits = np.asarray(features0.labels_string)[idx0] == np.asarray(features1.labels_string)[idx1]
+            self.calibration.fit(score[idx0, idx1], hits)
         else:
+            hits = get_hits(features0, features1)
             self.calibration.fit(score.flatten(), hits.flatten())
         self.calibration_done = True
 
@@ -241,6 +240,7 @@ class WildFusion:
         Returns:
             score_combined (np.ndarray): 2D array of similarity scores between the query and database images.
                         If `calibration` is provided, returns the calibrated similarity scores.
+                        Pairs outside the shortlist or the supplied `pairs` receive `-np.inf`.
         """
 
         if B is not None:
@@ -252,4 +252,10 @@ class WildFusion:
 
         score_combined = np.mean(scores, axis=0)
         score_combined = np.where(np.isnan(score_combined), -np.inf, score_combined)
+        if pairs is not None:
+            # Dense matchers such as cosine similarity also return raw scores outside the shortlist.
+            indices = get_pair_indices(pairs)
+            selected = score_combined[indices]
+            score_combined.fill(-np.inf)
+            score_combined[indices] = selected
         return score_combined

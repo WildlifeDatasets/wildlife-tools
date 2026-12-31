@@ -32,6 +32,9 @@ jobs:
       - name: Install CPU-only PyTorch
         run: pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 
+      - name: Install WD from the release branch
+        run: pip install "wildlife-datasets @ git+https://github.com/WildlifeDatasets/wildlife-datasets.git@release"
+
       - name: Install package with dev dependencies
         run: pip install -e .[dev]
 
