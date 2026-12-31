@@ -44,7 +44,7 @@ class ImageDataset:
         self.transform = transform
         self.item_transform = item_transform
         labels = dataset.metadata[dataset.col_label]
-        self.labels, self.labels_map = pd.factorize(labels)
+        self.labels, self.labels_map = pd.factorize(labels.to_numpy())
 
     @property
     def metadata(self) -> pd.DataFrame:
