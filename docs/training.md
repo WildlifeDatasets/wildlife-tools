@@ -13,7 +13,8 @@ The model can be trained with a specified seed to ensure replicable results by c
 We load the dataset as in the [feature extraction](./inference.md) section.
 
 ```python
-from wildlife_datasets.datasets import MacaqueFaces 
+from wildlife_datasets.datasets import MacaqueFaces
+from wildlife_tools.data import ImageDataset
 import torchvision.transforms as T
 
 root = "data/MacaqueFaces"
@@ -24,12 +25,8 @@ transform = T.Compose([
 ])
 
 MacaqueFaces.get_data(root)
-dataset = MacaqueFaces(
-    root,
-    transform=transform,
-    load_label=True,
-    factorize_label=True,
-)
+wildlife_dataset = MacaqueFaces(root)
+dataset = ImageDataset(wildlife_dataset, transform=transform)
 ```
 
 Then we can finetune or train a model as follows.

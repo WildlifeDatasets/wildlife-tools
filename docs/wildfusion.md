@@ -38,6 +38,11 @@ pipeline.fit_calibration(calibration_dataset1, calibration_dataset2)
 scores = pipeline(query, database)
 ```
 
+To fit on a subset, pass an array of (query index, database index) pairs to
+`pipeline.fit_calibration(calibration_dataset1, calibration_dataset2, pairs=pairs)`.
+Only the selected labels are compared, in the order given. Some matchers, such as
+`CosineSimilarity`, still compute the full score matrix.
+
 
 
 
@@ -125,6 +130,9 @@ similarity = wildfusion(query, database)
 ### Example - WildFusion with shortlist
 Cosine similarity of MegaDescriptor features is used to construct the shortlist. Then, after 
 calibration, WildFusion is run with a budget of 100 score calculations per query image.
+The result has one row per query and one column per database image. Scores outside the shortlist
+are `-np.inf`, including when a matcher computes all pairs internally. The same applies when passing
+an explicit list of `pairs` to WildFusion.
 
 
 ```python

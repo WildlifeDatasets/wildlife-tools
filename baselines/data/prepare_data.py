@@ -6,8 +6,7 @@ import torchvision.transforms as T
 from PIL import Image
 from tqdm import tqdm
 from wildlife_datasets import datasets
-
-from wildlife_tools.data.dataset import WildlifeDataset
+from wildlife_datasets.datasets import WildlifeDataset
 
 
 def resize_dataset(dataset_factory, new_root, size, img_load="bbox", unique_path=True):
@@ -17,15 +16,16 @@ def resize_dataset(dataset_factory, new_root, size, img_load="bbox", unique_path
     resize_turtles(dataset_factory, 'data/256x256_bbox', max_size=256, img_load='bbox')
     """
 
+    view = None if img_load == "full" else img_load
     dataset = WildlifeDataset(
-        dataset_factory.df,
         dataset_factory.root,
-        transform=T.Resize(size=size),
-        img_load=img_load,
+        dataset_factory.df,
+        view=view,
     )
+    resize = T.Resize(size=size)
 
     for i in tqdm(range(len(dataset)), mininterval=1, ncols=100):
-        image, _ = dataset[i]
+        image = resize(dataset[i].image)
 
         if not unique_path:
             path = os.path.join(new_root, dataset.metadata.iloc[i]["path"])
@@ -242,14 +242,12 @@ def prepare_ndd20(root, new_root="data/NDD20", size=256):
 def prepare_smalst(root, new_root="data/SMALST", size=256):
     dataset_factory = datasets.SMALST(root)
     dataset = WildlifeDataset(
-        dataset_factory.df,
         dataset_factory.root,
-        img_load="full",
+        dataset_factory.df,
     )
     dataset_masks = WildlifeDataset(
-        dataset_factory.df,
         dataset_factory.root,
-        img_load="full",
+        dataset_factory.df,
         col_path="segmentation",
     )
     for i in tqdm(range(len(dataset))):
@@ -258,8 +256,8 @@ def prepare_smalst(root, new_root="data/SMALST", size=256):
             os.makedirs(os.path.dirname(path))
 
         # Apply mask
-        img, _ = dataset[i]
-        mask, _ = dataset_masks[i]
+        img = dataset[i].image
+        mask = dataset_masks[i].image
         img = Image.fromarray(img * np.array(mask).astype(bool))
 
         # Crop black parts and resize

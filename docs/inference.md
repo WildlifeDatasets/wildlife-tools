@@ -6,10 +6,11 @@ Feature extractors extract feature vectors from images. These features are used 
 
 ### Create dataset
 
-The simplest way is to use some dataset from the [WildlifeDataset](https://github.com/WildlifeDatasets/wildlife-datasets) library. Here, we use the [MacaqueFaces](https://github.com/clwitham/MacaqueFaces/) dataset. We specify that we want to apply transform `transform`. It is also possible to [load bounding boxes](https://wildlifedatasets.github.io/wildlife-datasets/wildlife_dataset/) or segmentation masks if provided.
+The simplest way is to use some dataset from the [WildlifeDataset](https://github.com/WildlifeDatasets/wildlife-datasets) library. Here, we use the [MacaqueFaces](https://github.com/clwitham/MacaqueFaces/) dataset. We wrap it by `ImageDataset`, which returns the image and its integer label, and applies the torchvision transform `transform`. It is also possible to [load bounding boxes](https://wildlifedatasets.github.io/wildlife-datasets/wildlife_dataset/) or segmentation masks if provided, for example by `MacaqueFaces(root, view="bbox")`. This view is applied before the transform from `ImageDataset`.
 
 ```Python
-from wildlife_datasets.datasets import MacaqueFaces 
+from wildlife_datasets.datasets import MacaqueFaces
+from wildlife_tools.data import ImageDataset
 import torchvision.transforms as T
 
 root = "data/MacaqueFaces"
@@ -20,12 +21,8 @@ transform = T.Compose([
 ])
 
 MacaqueFaces.get_data(root)
-dataset = MacaqueFaces(
-    root,
-    transform=transform,
-    load_label=True,
-    factorize_label=True,
-)
+wildlife_dataset = MacaqueFaces(root)
+dataset = ImageDataset(wildlife_dataset, transform=transform)
 ```
 
 Optionally, split the dataset into the database and query sets. The following split is performed so that both sets contains two individuals, each with ten images.
@@ -201,9 +198,9 @@ output = matcher(dataset_query, dataset_database)
 The `similarity.calibration` module offers tools to improve the interpretability and utility of similarity scores by calibrating them. Calibration allows similarity scores to be interpreted as probabilities, making them suitable for confidence assessments and thresholding. This also enables the effective ensemble of multiple scores by mapping them onto a common probabilistic scale. We implemented calibration methods
 
   - `LogisticCalibration`: Uses logistic regression to map similarity scores to probabilities, providing a smooth and parametric approach to calibration.
-  - `IsotonicCalibration`: A non-parametric approach that fits isotonic regression. Conceptually similar to score binning.
+  - `IsotonicCalibration`: A non-parametric approach that fits isotonic regression. If the fitted scores have only one distinct value, the calibration uses the observed hit rate without interpolation.
 
-The `reliability_diagram` function allows for visual comparison of calibrated and uncalibrated scores. This tool is helpful for assessing calibration quality, as it visualizes how well the predicted probabilities align with observed outcomes.
+The `reliability_diagram` function allows for visual comparison of calibrated and uncalibrated scores. This tool is helpful for assessing calibration quality, as it visualizes how well the predicted probabilities align with observed outcomes. Probabilities of 0 and 1 count toward the first and last bins. Empty bins are left blank.
 
 ```python
 from wildlife_tools.similarity.calibration import IsotonicCalibration
