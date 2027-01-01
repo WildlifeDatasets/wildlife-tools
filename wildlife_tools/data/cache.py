@@ -59,6 +59,7 @@ def check_cache_config(env: lmdb.Environment, key: bytes, config: dict) -> None:
     """
     Validate that the cache was created with the same config.
     On the first use, the config is stored in the cache. On later uses, it is compared with the stored one.
+    Caches created before versions were stored are treated as version 1.
 
     Args:
         env (lmdb.Environment): Opened LMDB cache.
@@ -71,7 +72,9 @@ def check_cache_config(env: lmdb.Environment, key: bytes, config: dict) -> None:
     stored = read_cache_config(env, key)
     if stored is None:
         write_cache_config(env, key, config)
-    elif stored != config:
+        return
+    stored = {"version": 1} | stored
+    if stored != config:
         raise ValueError(
             f"Cache at {env.path()} was created with config {stored}, "
             f"but the current config is {config}. Use a different cache_path."
@@ -146,7 +149,12 @@ class CacheMixin:
     Entries are indexed by keys derived from `image_id` in the dataset metadata (see `get_key`).
     The config returned by `cache_config` is stored in the cache on the first use and validated
     on every later use, so that a cache is not reused with a different model.
+
+    `cache_version` is part of the config. Increase it in a class whenever a code change alters the cached
+    results without changing the config or the model weights, so that old caches are rejected.
     """
+
+    cache_version: int = 1
 
     def __init__(self, cache_path: str | None = None, config_tag: str | None = None):
         self.cache_path = Path(cache_path) if cache_path is not None else None
@@ -160,7 +168,7 @@ class CacheMixin:
         Returns:
             config (dict): Config stored in and validated against the cache.
         """
-        return {"class": type(self).__name__, "tag": self.config_tag}
+        return {"class": type(self).__name__, "version": self.cache_version, "tag": self.config_tag}
 
     def get_key(self, dataset: ImageDataset | FeatureDataset, index: int) -> str:
         """
