@@ -8,7 +8,7 @@ import torch
 from tqdm import tqdm
 
 from ...data import FeatureDataset, ImageDataset
-from ...data.cache import CacheMixin, ModelMixin
+from ...data.cache import CacheMixin, ModelMixin, check_model_hash
 from ..base import Matcher
 from .collectors import CollectCounts, Collector
 
@@ -175,6 +175,7 @@ class MatchPairs(CacheMixin, ModelMixin, Matcher[FeatureDataset | ImageDataset])
                 missing = [(i0, i1) for i0, i1 in pair_list if txn.get(self.get_pair_key(keys0[i0], keys1[i1])) is None]
 
             if missing:
+                check_model_hash(env, self.model)
                 with self.model_on_device():
                     for matches in self._iter_matches(PairDataset(query, database, pairs=missing)):
                         with env.begin(write=True) as txn:

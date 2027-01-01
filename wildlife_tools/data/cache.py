@@ -1,4 +1,6 @@
+import hashlib
 import pickle
+import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
@@ -18,6 +20,7 @@ TFeature = TypeVar("TFeature", bound=Sequence)  # np.ndarray | list[dict]
 TModel = TypeVar("TModel", bound=Sequence)  # torch.Tensor | list[dict]
 
 CONFIG_KEY = b"\x00__config__"
+MODEL_HASH_KEY = b"\x00__model_hash__"
 
 
 def _compact_feature(entry):
@@ -72,6 +75,67 @@ def check_cache_config(env: lmdb.Environment, key: bytes, config: dict) -> None:
         raise ValueError(
             f"Cache at {env.path()} was created with config {stored}, "
             f"but the current config is {config}. Use a different cache_path."
+        )
+
+
+def model_hash(model: torch.nn.Module) -> str:
+    """
+    Hash of the model weights, including buffers such as BatchNorm statistics.
+
+    Args:
+        model (torch.nn.Module): Model to hash.
+
+    Returns:
+        digest (str): Hex digest of the model state dict.
+    """
+    hasher = hashlib.sha256()
+    state_dict = model.state_dict()
+    for name in sorted(state_dict):
+        value = state_dict[name]
+        hasher.update(name.encode())
+        if not isinstance(value, torch.Tensor):
+            hasher.update(repr(value).encode())
+            continue
+        hasher.update(f"{value.dtype}{tuple(value.shape)}".encode())
+        data = value.detach().cpu().contiguous().reshape(-1).view(torch.uint8)
+        hasher.update(data.numpy())
+    return hasher.hexdigest()
+
+
+def check_model_hash(env: lmdb.Environment, model: torch.nn.Module) -> None:
+    """
+    Validate that new cache entries are computed by the model that computed the existing ones.
+    On the first computation, the hash of the model weights is stored in the cache. On later
+    computations, it is compared with the stored one, so that entries of different models are never mixed.
+
+    Args:
+        env (lmdb.Environment): Opened LMDB cache.
+        model (torch.nn.Module): Model about to compute new entries.
+
+    If the model weights cannot be hashed (e.g. weights on the meta device), a warning is issued and the check is skipped.
+
+    Raises:
+        ValueError: If the stored hash differs from the hash of the current model.
+    """
+    try:
+        digest = model_hash(model)
+    except Exception as e:
+        warnings.warn(
+            f"Cannot hash the weights of {type(model).__name__} ({type(e).__name__}: {e}). "
+            f"The model check of the cache at {env.path()} is skipped.",
+            stacklevel=2,
+        )
+        return
+    with env.begin() as txn:
+        stored = txn.get(MODEL_HASH_KEY)
+    if stored is None:
+        with env.begin(write=True) as txn:
+            txn.put(MODEL_HASH_KEY, digest.encode())
+    elif bytes(stored).decode() != digest:
+        raise ValueError(
+            f"Cache at {env.path()} was created by a model with different weights. "
+            "Entries of different models cannot be mixed. Use a different cache_path. "
+            "This also happens for models with random initialization (e.g. pretrained=False)."
         )
 
 
@@ -256,6 +320,7 @@ class FeatureCacheMixin(CacheMixin, ModelMixin, ABC, Generic[TDict, TFeature, TM
 
                 # Load the missing entries
                 ptr = 0
+                check_model_hash(env, self.model)
                 with self.model_on_device():
                     for batch in tqdm(loader, mininterval=1, ncols=100):
                         feats = self.forward_batch(batch)
