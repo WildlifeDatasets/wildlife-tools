@@ -6,9 +6,10 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Generic, TypeVar
+from typing import Any, Generic, TypeVar
 
 import lmdb
+import numpy as np
 import torch
 from tqdm import tqdm
 
@@ -31,6 +32,12 @@ def _compact_feature(entry):
     if isinstance(entry, torch.Tensor) and entry.untyped_storage().nbytes() > entry.numel() * entry.element_size():
         return entry.clone()
     return entry
+
+
+def _numpy_to_python(value: Any) -> Any:
+    if isinstance(value, (np.generic, np.ndarray)):
+        return value.tolist()
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
 
 
 def open_lmdb(path: Path) -> lmdb.Environment:
@@ -194,7 +201,7 @@ class CacheMixin:
         Returns:
             keys (list[str]): Cache keys of the images in the dataset order.
         """
-        config = json.dumps(dataset.cache_config(), sort_keys=True)
+        config = json.dumps(dataset.cache_config(), sort_keys=True, default=_numpy_to_python)
         digest = hashlib.sha256(config.encode()).hexdigest()[:16]
         return [f"{image_id}|{digest}" for image_id in dataset.metadata["image_id"]]
 
