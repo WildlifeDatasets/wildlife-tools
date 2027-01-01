@@ -1,6 +1,9 @@
 import numpy as np
 import pytest
+import torchvision.transforms as T
+from wildlife_datasets.datasets import WildlifeDataset
 
+from wildlife_tools.data import FeatureDataset, ImageDataset
 from wildlife_tools.similarity import CollectCountsRansac, CosineSimilarity, MatchLOFTR
 from wildlife_tools.similarity.pairwise.collectors import Collector
 
@@ -81,3 +84,32 @@ def test_match_loftr_apply_fine(dataset_loftr):
     keypoints_differ = [not np.allclose(c["kpts1"], f["kpts1"]) for c, f in zip(coarse, fine) if len(c["kpts1"])]
     assert any(keypoints_differ)
 
+
+
+def test_match_keys_depend_on_source(dataset):
+    matcher = MatchLOFTR(device="cpu")
+    features = [
+        FeatureDataset([0, 1, 2, 3], metadata=dataset.metadata, source={"dataset": {"view": view}})
+        for view in [None, "bbox"]
+    ]
+    keys0 = matcher.get_keys(features[0])
+    keys1 = matcher.get_keys(features[1])
+    assert keys0 != keys1
+    assert keys0 == matcher.get_keys(features[0])
+    assert [k.split("|")[0] for k in keys0] == list(dataset.metadata["image_id"])
+
+
+def test_match_loftr_cache_views(metadata, cache_dir):
+    transform = T.Compose([T.Resize([224, 224]), T.Grayscale(), T.ToTensor()])
+    df = metadata["metadata"].copy()
+    df["bbox"] = [[0, 0, 200, 150]] * len(df)
+    full = ImageDataset(WildlifeDataset(metadata["root"], df), transform=transform)
+    bbox = ImageDataset(WildlifeDataset(metadata["root"], df, view="bbox"), transform=transform)
+    pairs = np.array([[0, 1], [1, 0]])
+
+    matcher = MatchLOFTR(batch_size=2, device="cpu")
+    matcher_cached = MatchLOFTR(batch_size=2, device="cpu", cache_path=str(cache_dir / "matches_loftr_views"))
+    for query, database in [(full, bbox), (bbox, full), (bbox, bbox)]:
+        expected = matcher(query, database, pairs=pairs)
+        assert np.array_equal(matcher_cached(query, database, pairs=pairs), expected, equal_nan=True)
+        assert np.array_equal(matcher_cached(query, database, pairs=pairs), expected, equal_nan=True)

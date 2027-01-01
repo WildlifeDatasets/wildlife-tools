@@ -53,3 +53,19 @@ def test_image_dataset_load(dataset_name, request):
 def test_raw_wildlife_dataset_load(wd_dataset_raw):
     assert len(wd_dataset_raw) == 4
     assert isinstance(wd_dataset_raw[0].image, Image)
+
+
+def test_image_dataset_checks_catalogue(metadata):
+    wd_dataset = WildlifeDataset(metadata["root"], metadata["metadata"])
+    wd_dataset.df.loc[1, "image_id"] = wd_dataset.df.loc[0, "image_id"]
+    with pytest.raises(ValueError, match="Image ID not unique"):
+        ImageDataset(wd_dataset)
+
+
+def test_feature_dataset_source_save_load(dataset, tmp_path):
+    source = {"class": "Extractor", "dataset": {"view": None}, "model_hash": "abc"}
+    a = FeatureDataset([1, 2, 3, 4], metadata=dataset.metadata, source=source)
+    a.save(str(tmp_path / "features.pkl"))
+    b = FeatureDataset.from_file(str(tmp_path / "features.pkl"))
+    assert b.source == source
+    assert b.cache_config() == {"source": source}
