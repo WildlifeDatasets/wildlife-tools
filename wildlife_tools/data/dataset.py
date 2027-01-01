@@ -5,6 +5,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+import torch
 from PIL import Image
 from wildlife_datasets.datasets import DatasetImage, WildlifeDataset
 
@@ -142,6 +143,21 @@ class FeatureDataset:
     @property
     def num_classes(self):
         return len(self.labels_map)
+
+    def get_subset(self, idx: Sequence[int] | Sequence[bool] | pd.Series | pd.Index) -> "FeatureDataset":
+        metadata = self.metadata.loc[idx]
+        positions = metadata.index.tolist()
+        if isinstance(self.features, (np.ndarray, torch.Tensor)):
+            features = self.features[positions]
+        else:
+            features = [self.features[i] for i in positions]
+        return type(self)(
+            features=features,
+            metadata=metadata,
+            col_label=self.col_label,
+            load_label=self.load_label,
+            source=self.source,
+        )
 
     def save(self, path: str):
         data = {
