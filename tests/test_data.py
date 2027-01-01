@@ -1,5 +1,6 @@
 import os
 
+import pandas as pd
 import pytest
 from PIL.Image import Image
 from torch import Tensor
@@ -69,3 +70,15 @@ def test_feature_dataset_source_save_load(dataset, tmp_path):
     b = FeatureDataset.from_file(str(tmp_path / "features.pkl"))
     assert b.source == source
     assert b.cache_config() == {"source": source}
+
+
+def test_feature_dataset_from_file_overrides(tmp_path) -> None:
+    metadata = pd.DataFrame({"identity": ["a"], "path": ["image.jpg"]})
+    dataset = FeatureDataset(features=[[1, 2, 3]], metadata=metadata)
+    path = str(tmp_path / "features.pkl")
+    dataset.save(path)
+
+    loaded = FeatureDataset.from_file(path, load_label=False)
+
+    assert loaded.load_label is False
+    assert loaded.features == dataset.features
