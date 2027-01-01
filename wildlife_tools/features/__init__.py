@@ -7,6 +7,7 @@ from .local import (
     DoGHardNetExtractor,
     KeyNetAffNetHardNetExtractor,
     LocalFeatureExtractor,
+    SiftExtractor,
     XFeatExtractor,
 )
 from .memory import DataToMemory

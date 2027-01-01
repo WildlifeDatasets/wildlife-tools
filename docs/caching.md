@@ -5,7 +5,7 @@ Feature extraction and pairwise matching are often the slowest parts of the pipe
 Caching is supported by:
 
 - deep feature extractors: `DeepFeatures`, `ClipFeatures`, `DinoFeatures`,
-- local feature extractors: `AlikedExtractor`, `DiskExtractor`, `XFeatExtractor`, `DeDoDeExtractor`, `DoGHardNetExtractor`, `KeyNetAffNetHardNetExtractor`,
+- local feature extractors: `AlikedExtractor`, `DiskExtractor`, `SiftExtractor`, `XFeatExtractor`, `DeDoDeExtractor`, `DoGHardNetExtractor`, `KeyNetAffNetHardNetExtractor`,
 - pairwise matchers: `MatchLightGlue`, `MatchLOFTR`.
 
 Caching is disabled by default. It is enabled by setting `cache_path`.

@@ -19,7 +19,7 @@ class MatchLightGlue(MatchPairs):
     ):
         """
         Args:
-            features (str): Features used for matching. Options: 'aliked', 'disk', 'xfeat', 'dedodeb',
+            features (str): Features used for matching. Options: 'aliked', 'disk', 'sift', 'xfeat', 'dedodeb',
                 'dedodeg', 'doghardnet', 'dog_affnet_hardnet', 'keynet_affnet_hardnet'.
                 Must match extracted features from the dataset.
             init_threshold (float, optional): Keep matches only over this threshold. Matches with

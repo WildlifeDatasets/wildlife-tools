@@ -1,3 +1,5 @@
+import math
+
 import kornia.feature as KF
 import torch
 
@@ -397,3 +399,64 @@ class KeyNetAffNetHardNetExtractor(LocalFeatureExtractor):
 
     def extract(self, images: torch.Tensor) -> list[dict[str, torch.Tensor]]:
         return [laf_features(*self.model(to_grayscale(image[None])))[0] for image in images]
+
+
+class SiftExtractor(LocalFeatureExtractor):
+    """
+    SIFT keypoints and RootSIFT descriptors computed by Kornia. Match with `MatchLightGlue(features="sift")`.
+
+    Descriptors use the OpenCV layout expected by the LightGlue SIFT weights.
+
+    - Paper: Distinctive Image Features from Scale-Invariant Keypoints
+    - Link: https://doi.org/10.1023/B:VISI.0000029664.99615.94
+    """
+
+    def __init__(
+        self,
+        force_num_keypoints: bool = True,
+        max_num_keypoints: int = 256,
+        device: str | None = None,
+        num_workers: int = 1,
+        cache_path: str | None = None,
+        config_tag: str | None = None,
+        batch_size: int = 1,
+        upright: bool = False,
+        descriptor_backend: str = "pyramid",
+    ):
+        super().__init__(
+            max_num_keypoints=max_num_keypoints,
+            detection_threshold=0.0,
+            force_num_keypoints=force_num_keypoints,
+            device=device,
+            num_workers=num_workers,
+            cache_path=cache_path,
+            config_tag=config_tag,
+            batch_size=batch_size,
+        )
+        self.upright = upright
+        self.descriptor_backend = descriptor_backend
+
+    def build_model(self) -> torch.nn.Module:
+        return KF.SIFTFeatureScaleSpace(
+            num_features=self.max_num_keypoints,
+            upright=self.upright,
+            rootsift=True,
+            descriptor_backend=self.descriptor_backend,
+            descriptor_layout="opencv",
+        )
+
+    def model_config(self) -> dict:
+        return super().model_config() | {
+            "upright": self.upright,
+            "descriptor_backend": self.descriptor_backend,
+        }
+
+    def extract(self, images: torch.Tensor) -> list[dict[str, torch.Tensor]]:
+        lafs, responses, descriptors = self.model(to_grayscale(images))
+        features = laf_features(lafs, responses, descriptors)
+        for f in features:
+            f["scales"] = f["scales"] / 6.0
+            oris = -f["oris"]
+            f["oris"] = torch.where(oris <= -math.pi, oris + 2.0 * math.pi, oris)
+        filled = KF.laf_is_filled(lafs)
+        return [{k: v[mask] for k, v in f.items()} for f, mask in zip(features, filled)]
