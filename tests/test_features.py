@@ -3,8 +3,11 @@ import pickle
 import numpy as np
 import pytest
 import torch
+import torchvision.transforms as T
+from wildlife_datasets.datasets import WildlifeDataset
 
-from wildlife_tools.data import FeatureDataset
+from wildlife_tools.data import FeatureDataset, ImageDataset
+from wildlife_tools.data.cache import CONFIG_KEY, model_hash, try_model_hash, write_cache_config
 from wildlife_tools.features import DataToMemory, DeepFeatures
 from wildlife_tools.features.local_utils import pad_features
 
@@ -51,9 +54,10 @@ def test_deep_features_cached_identity(dataset_deep, extractor, extractor_cached
 def test_cached_feature_stores_only_one_image(dataset_deep, tmp_path):
     extractor = DeepFeatures(torch.nn.AdaptiveAvgPool2d(1), cache_path=tmp_path, num_workers=0)
     features = extractor(dataset_deep).features
+    keys = extractor.get_keys(dataset_deep)
     with extractor._open_env() as env, env.begin() as txn:
         for i, expected in enumerate(features):
-            entry = pickle.loads(txn.get(extractor.get_key(dataset_deep, i).encode()))
+            entry = pickle.loads(txn.get(keys[i].encode()))
             assert np.array_equal(entry, expected)
             assert entry.untyped_storage().nbytes() == expected.nbytes
 
@@ -61,10 +65,11 @@ def test_cached_feature_stores_only_one_image(dataset_deep, tmp_path):
 def test_cached_local_features_release_old_batch_storage(dataset_deep, random_aliked_cls, tmp_path):
     extractor = random_aliked_cls(cache_path=tmp_path, num_workers=0)
     batch = torch.arange(len(dataset_deep) * 12).reshape(len(dataset_deep), 3, 4)
+    keys = extractor.get_keys(dataset_deep)
     with extractor._open_env() as env, env.begin(write=True) as txn:
         for i, row in enumerate(batch):
             # Older caches pickled views backed by the entire batch.
-            txn.put(extractor.get_key(dataset_deep, i).encode(), pickle.dumps({"descriptors": row}))
+            txn.put(keys[i].encode(), pickle.dumps({"descriptors": row}))
 
     for features, row in zip(extractor(dataset_deep).features, batch):
         descriptors = features["descriptors"]
@@ -157,3 +162,89 @@ def test_pad_features_enough_keypoints():
 def test_extractor_rejects_raw_wildlife_dataset(wd_dataset_raw, extractor):
     with pytest.raises(ValueError):
         extractor(wd_dataset_raw)
+
+
+def small_model(seed: int) -> torch.nn.Module:
+    torch.manual_seed(seed)
+    return torch.nn.Sequential(torch.nn.Conv2d(3, 4, 3), torch.nn.AdaptiveAvgPool2d(1), torch.nn.Flatten())
+
+
+def dataset_bbox(metadata: dict, view: str | None) -> ImageDataset:
+    df = metadata["metadata"].copy()
+    df["bbox"] = [[0, 0, 40, 30]] * len(df)
+    wd_dataset = WildlifeDataset(metadata["root"], df, view=view)
+    return ImageDataset(wd_dataset, transform=T.Compose([T.Resize([64, 64]), T.ToTensor()]))
+
+
+def test_feature_cache_model_mismatch(dataset_deep, tmp_path):
+    DeepFeatures(small_model(0), num_workers=0, cache_path=tmp_path)(dataset_deep.get_subset([0]))
+    DeepFeatures(small_model(0), num_workers=0, cache_path=tmp_path)(dataset_deep.get_subset([1]))
+    with pytest.raises(ValueError, match="different weights"):
+        DeepFeatures(small_model(1), num_workers=0, cache_path=tmp_path)(dataset_deep)
+
+
+def test_model_hash_warning():
+    model = torch.nn.Linear(2, 2, device="meta")
+    with pytest.warns(UserWarning, match="Cannot hash"):
+        assert try_model_hash(model, "Skipped.") is None
+
+
+def test_feature_cache_version(dataset_deep, tmp_path):
+    class DeepFeaturesV2(DeepFeatures):
+        cache_version = 2
+
+    extractor = DeepFeatures(small_model(0), num_workers=0, cache_path=tmp_path)
+    extractor(dataset_deep)
+    with pytest.raises(ValueError):
+        DeepFeaturesV2(small_model(0), num_workers=0, cache_path=tmp_path)(dataset_deep)
+
+    config = extractor.cache_config()
+    del config["version"]
+    with extractor._open_env() as env:
+        write_cache_config(env, CONFIG_KEY, config)
+    with pytest.raises(ValueError):
+        extractor(dataset_deep)
+
+
+def test_feature_cache_views_share_cache(metadata, tmp_path):
+    datasets = [dataset_bbox(metadata, None), dataset_bbox(metadata, "bbox")]
+    extractor = DeepFeatures(small_model(0), num_workers=0)
+    extractor_cached = DeepFeatures(small_model(0), num_workers=0, cache_path=tmp_path)
+
+    expected = [extractor(dataset).features for dataset in datasets]
+    for _ in range(2):
+        for dataset, features in zip(datasets, expected):
+            assert np.array_equal(extractor_cached(dataset).features, features)
+    assert not np.array_equal(expected[0], expected[1])
+    assert extractor_cached.get_keys(datasets[0]) != extractor_cached.get_keys(datasets[1])
+
+
+def test_feature_source(metadata, tmp_path):
+    model = small_model(0)
+    dataset = dataset_bbox(metadata, "bbox")
+    source = DeepFeatures(model, num_workers=0)(dataset).source
+    assert source["dataset"] == {"view": "bbox"}
+    assert source["model_hash"] == model_hash(model)
+
+    extractor = DeepFeatures(model, num_workers=0, cache_path=tmp_path)
+    assert extractor(dataset).source == source
+    assert extractor(dataset).source == source
+    assert DataToMemory(config_tag="resize64")(dataset).source == {
+        "class": "DataToMemory",
+        "tag": "resize64",
+        "dataset": {"view": "bbox"},
+    }
+
+
+def test_feature_cache_lazy_load(dataset_deep, tmp_path):
+    calls = []
+
+    def factory() -> torch.nn.Module:
+        calls.append(1)
+        return small_model(0)
+
+    features = DeepFeatures.lazy_load(factory, num_workers=0, cache_path=tmp_path)(dataset_deep)
+    features_cached = DeepFeatures.lazy_load(factory, num_workers=0, cache_path=tmp_path)(dataset_deep)
+    assert len(calls) == 1
+    assert np.array_equal(features.features, features_cached.features)
+    assert features.source == features_cached.source

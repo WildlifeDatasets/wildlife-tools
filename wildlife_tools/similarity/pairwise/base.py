@@ -8,7 +8,7 @@ import torch
 from tqdm import tqdm
 
 from ...data import FeatureDataset, ImageDataset
-from ...data.cache import CacheMixin, ModelMixin
+from ...data.cache import CacheMixin, ModelMixin, check_model_hash
 from ..base import Matcher
 from .collectors import CollectCounts, Collector
 
@@ -99,11 +99,11 @@ class MatchPairs(CacheMixin, ModelMixin, Matcher[FeatureDataset | ImageDataset])
             collector (Collector | None, optional): Collector object used for storing results.
             cache_path (str, optional): Path for cached pair matches. No caching for None.
                 Cache stores raw matches, so it is independent of the collector, but it must be
-                unique for each matcher configuration and each feature extractor.
+                unique for each matcher configuration. Features from different extractors can share it.
             config_tag (str, optional): Free-form tag stored in the cache config. Reusing cache_path with a
-                different tag raises an error. Changes of the image transform (for LoFTR) or of the
-                feature extractor (for LightGlue) are not detected automatically, so encode them in
-                the tag (e.g. "resize224_gray" or "aliked256_resize224").
+                different tag raises an error. The provenance of input features (`FeatureDataset.source`)
+                is part of the cache keys. Changes of the image transform of an `ImageDataset` input
+                (for LoFTR) are not detected automatically, so encode them in the tag (e.g. "resize224_gray").
             cache_scores_only (bool, optional): If True, only scores are cached (keypoints are dropped),
                 which greatly reduces cache size. Collectors needing keypoints (e.g. CollectCountsRansac)
                 cannot be used then.
@@ -167,14 +167,15 @@ class MatchPairs(CacheMixin, ModelMixin, Matcher[FeatureDataset | ImageDataset])
             pair_list = list(itertools.product(range(len(query)), range(len(database))))
         else:
             pair_list = [(int(i0), int(i1)) for i0, i1 in pairs]
-        keys0 = [self.get_key(query, i) for i in range(len(query))]
-        keys1 = [self.get_key(database, i) for i in range(len(database))]
+        keys0 = self.get_keys(query)
+        keys1 = self.get_keys(database)
 
         with self._open_env() as env:
             with env.begin() as txn:
                 missing = [(i0, i1) for i0, i1 in pair_list if txn.get(self.get_pair_key(keys0[i0], keys1[i1])) is None]
 
             if missing:
+                check_model_hash(env, self.model)
                 with self.model_on_device():
                     for matches in self._iter_matches(PairDataset(query, database, pairs=missing)):
                         with env.begin(write=True) as txn:
@@ -202,8 +203,8 @@ class MatchPairs(CacheMixin, ModelMixin, Matcher[FeatureDataset | ImageDataset])
         Cache key of a pair of images. The key is ordered, so (key0, key1) and (key1, key0) differ.
 
         Args:
-            key0 (str): Key of the query image from `get_key`.
-            key1 (str): Key of the database image from `get_key`.
+            key0 (str): Key of the query image from `get_keys`.
+            key1 (str): Key of the database image from `get_keys`.
 
         Returns:
             key (bytes): Cache key of the pair.

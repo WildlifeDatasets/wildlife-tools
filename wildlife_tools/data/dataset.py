@@ -5,6 +5,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
+import torch
 from PIL import Image
 from wildlife_datasets.datasets import DatasetImage, WildlifeDataset
 
@@ -41,6 +42,7 @@ class ImageDataset:
         item_transform: ItemTransform | None = None,
     ):
         self.dataset = dataset
+        self.dataset.check_catalogue(self.dataset.df)
         self.transform = transform
         self.item_transform = item_transform
         labels = dataset.metadata[dataset.col_label]
@@ -49,6 +51,9 @@ class ImageDataset:
     @property
     def metadata(self) -> pd.DataFrame:
         return self.dataset.metadata
+
+    def cache_config(self) -> dict:
+        return {"view": self.dataset.view}
 
     @property
     def col_label(self) -> str:
@@ -93,6 +98,8 @@ class FeatureDataset:
         metadata (pd.DataFrame): A pandas dataframe containing image metadata.
         col_label (str, optional): Column name in the metadata containing class labels.
         load_label (bool, optional): If False, `__getitem__` returns only image instead of (image, label) tuple.
+        source (dict | None, optional): Provenance of the features (extractor config and dataset view),
+            set by the extractors. It is part of the cache keys of matchers.
 
     Attributes:
         labels (np.ndarray): An integers array of ordinal encoding of labels.
@@ -107,6 +114,7 @@ class FeatureDataset:
         metadata: pd.DataFrame,
         col_label: str = "identity",
         load_label: bool = True,
+        source: dict | None = None,
     ):
 
         if len(features) != len(metadata):
@@ -116,6 +124,7 @@ class FeatureDataset:
         self.features = features
         self.metadata = metadata.reset_index(drop=True)
         self.col_label = col_label
+        self.source = source
         self.labels, self.labels_map = pd.factorize(self.metadata[self.col_label].values)
 
     @property
@@ -135,12 +144,28 @@ class FeatureDataset:
     def num_classes(self):
         return len(self.labels_map)
 
+    def get_subset(self, idx: Sequence[int] | Sequence[bool] | pd.Series | pd.Index) -> "FeatureDataset":
+        metadata = self.metadata.loc[idx]
+        positions = metadata.index.tolist()
+        if isinstance(self.features, (np.ndarray, torch.Tensor)):
+            features = self.features[positions]
+        else:
+            features = [self.features[i] for i in positions]
+        return type(self)(
+            features=features,
+            metadata=metadata,
+            col_label=self.col_label,
+            load_label=self.load_label,
+            source=self.source,
+        )
+
     def save(self, path: str):
         data = {
             "features": self.features,
             "metadata": self.metadata,
             "col_label": self.col_label,
             "load_label": self.load_label,
+            "source": self.source,
         }
         dirname = os.path.dirname(path)
         if dirname and not os.path.exists(dirname):
@@ -154,10 +179,8 @@ class FeatureDataset:
             data = pickle.load(file)
         return cls(**data, **config)
 
-    @classmethod
-    def from_config(cls, config):
-        path = config.pop("path")
-        return cls.load(path, **config)
+    def cache_config(self) -> dict:
+        return {"source": self.source}
 
 
 class FeatureDatabase(FeatureDataset):
