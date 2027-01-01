@@ -101,9 +101,9 @@ class MatchPairs(CacheMixin, ModelMixin, Matcher[FeatureDataset | ImageDataset])
                 Cache stores raw matches, so it is independent of the collector, but it must be
                 unique for each matcher configuration and each feature extractor.
             config_tag (str, optional): Free-form tag stored in the cache config. Reusing cache_path with a
-                different tag raises an error. Changes of the image transform (for LoFTR) or of the
-                feature extractor (for LightGlue) are not detected automatically, so encode them in
-                the tag (e.g. "resize224_gray" or "aliked256_resize224").
+                different tag raises an error. The provenance of input features (`FeatureDataset.source`)
+                is part of the cache keys. Changes of the image transform of an `ImageDataset` input
+                (for LoFTR) are not detected automatically, so encode them in the tag (e.g. "resize224_gray").
             cache_scores_only (bool, optional): If True, only scores are cached (keypoints are dropped),
                 which greatly reduces cache size. Collectors needing keypoints (e.g. CollectCountsRansac)
                 cannot be used then.
