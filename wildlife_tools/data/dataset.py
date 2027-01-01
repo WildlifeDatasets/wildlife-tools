@@ -51,6 +51,9 @@ class ImageDataset:
     def metadata(self) -> pd.DataFrame:
         return self.dataset.metadata
 
+    def cache_config(self) -> dict:
+        return {"view": self.dataset.view}
+
     @property
     def col_label(self) -> str:
         return self.dataset.col_label
@@ -94,6 +97,8 @@ class FeatureDataset:
         metadata (pd.DataFrame): A pandas dataframe containing image metadata.
         col_label (str, optional): Column name in the metadata containing class labels.
         load_label (bool, optional): If False, `__getitem__` returns only image instead of (image, label) tuple.
+        source (dict | None, optional): Provenance of the features (extractor config and dataset view),
+            set by the extractors. It is part of the cache config of matchers.
 
     Attributes:
         labels (np.ndarray): An integers array of ordinal encoding of labels.
@@ -108,6 +113,7 @@ class FeatureDataset:
         metadata: pd.DataFrame,
         col_label: str = "identity",
         load_label: bool = True,
+        source: dict | None = None,
     ):
 
         if len(features) != len(metadata):
@@ -117,6 +123,7 @@ class FeatureDataset:
         self.features = features
         self.metadata = metadata.reset_index(drop=True)
         self.col_label = col_label
+        self.source = source
         self.labels, self.labels_map = pd.factorize(self.metadata[self.col_label].values)
 
     @property
@@ -142,6 +149,7 @@ class FeatureDataset:
             "metadata": self.metadata,
             "col_label": self.col_label,
             "load_label": self.load_label,
+            "source": self.source,
         }
         dirname = os.path.dirname(path)
         if dirname and not os.path.exists(dirname):
@@ -159,6 +167,9 @@ class FeatureDataset:
     def from_config(cls, config):
         path = config.pop("path")
         return cls.load(path, **config)
+
+    def cache_config(self) -> dict:
+        return {"source": self.source}
 
 
 class FeatureDatabase(FeatureDataset):

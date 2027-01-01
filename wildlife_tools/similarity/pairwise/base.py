@@ -167,8 +167,8 @@ class MatchPairs(CacheMixin, ModelMixin, Matcher[FeatureDataset | ImageDataset])
             pair_list = list(itertools.product(range(len(query)), range(len(database))))
         else:
             pair_list = [(int(i0), int(i1)) for i0, i1 in pairs]
-        keys0 = [self.get_key(query, i) for i in range(len(query))]
-        keys1 = [self.get_key(database, i) for i in range(len(database))]
+        keys0 = self.get_keys(query)
+        keys1 = self.get_keys(database)
 
         with self._open_env() as env:
             with env.begin() as txn:
@@ -203,8 +203,8 @@ class MatchPairs(CacheMixin, ModelMixin, Matcher[FeatureDataset | ImageDataset])
         Cache key of a pair of images. The key is ordered, so (key0, key1) and (key1, key0) differ.
 
         Args:
-            key0 (str): Key of the query image from `get_key`.
-            key1 (str): Key of the database image from `get_key`.
+            key0 (str): Key of the query image from `get_keys`.
+            key1 (str): Key of the database image from `get_keys`.
 
         Returns:
             key (bytes): Cache key of the pair.

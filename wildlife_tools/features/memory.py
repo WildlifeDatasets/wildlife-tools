@@ -22,8 +22,10 @@ class DataToMemory(FeatureExtractor):
         check_dataset_output(dataset)
         for x, _ in tqdm(dataset, mininterval=1, ncols=100):
             features.append(x)
+        source = {"class": type(self).__name__, "datasets": [dataset.cache_config()]}
         return FeatureDataset(
             metadata=dataset.metadata,
             features=features,
             col_label=dataset.col_label,
+            source=source,
         )

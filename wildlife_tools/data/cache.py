@@ -1,4 +1,5 @@
 import hashlib
+import json
 import pickle
 import warnings
 from abc import ABC, abstractmethod
@@ -105,6 +106,23 @@ def model_hash(model: torch.nn.Module) -> str:
     return hasher.hexdigest()
 
 
+def try_model_hash(model: torch.nn.Module, skipped: str) -> str | None:
+    try:
+        return model_hash(model)
+    except Exception as e:
+        warnings.warn(
+            f"Cannot hash the weights of {type(model).__name__} ({type(e).__name__}: {e}). {skipped}",
+            stacklevel=3,
+        )
+        return None
+
+
+def read_model_hash(env: lmdb.Environment) -> str | None:
+    with env.begin() as txn:
+        stored = txn.get(MODEL_HASH_KEY)
+    return bytes(stored).decode() if stored is not None else None
+
+
 def check_model_hash(env: lmdb.Environment, model: torch.nn.Module) -> None:
     """
     Validate that new cache entries are computed by the model that computed the existing ones.
@@ -120,21 +138,14 @@ def check_model_hash(env: lmdb.Environment, model: torch.nn.Module) -> None:
     Raises:
         ValueError: If the stored hash differs from the hash of the current model.
     """
-    try:
-        digest = model_hash(model)
-    except Exception as e:
-        warnings.warn(
-            f"Cannot hash the weights of {type(model).__name__} ({type(e).__name__}: {e}). "
-            f"The model check of the cache at {env.path()} is skipped.",
-            stacklevel=2,
-        )
+    digest = try_model_hash(model, f"The model check of the cache at {env.path()} is skipped.")
+    if digest is None:
         return
-    with env.begin() as txn:
-        stored = txn.get(MODEL_HASH_KEY)
+    stored = read_model_hash(env)
     if stored is None:
         with env.begin(write=True) as txn:
             txn.put(MODEL_HASH_KEY, digest.encode())
-    elif bytes(stored).decode() != digest:
+    elif stored != digest:
         raise ValueError(
             f"Cache at {env.path()} was created by a model with different weights. "
             "Entries of different models cannot be mixed. Use a different cache_path. "
@@ -146,7 +157,8 @@ class CacheMixin:
     """
     Base class for objects caching their results in an LMDB database at `cache_path`.
 
-    Entries are indexed by keys derived from `image_id` in the dataset metadata (see `get_key`).
+    Entries are indexed by keys derived from `image_id` in the dataset metadata and from the dataset config
+    (view for images, provenance for features), see `get_keys`.
     The config returned by `cache_config` is stored in the cache on the first use and validated
     on every later use, so that a cache is not reused with a different model.
 
@@ -170,18 +182,21 @@ class CacheMixin:
         """
         return {"class": type(self).__name__, "version": self.cache_version, "tag": self.config_tag}
 
-    def get_key(self, dataset: ImageDataset | FeatureDataset, index: int) -> str:
+    def get_keys(self, dataset: ImageDataset | FeatureDataset) -> list[str]:
         """
-        Cache key of a single image. Datasets with overlapping `image_id` must not share a cache.
+        Cache keys of all images, made of `image_id` and a digest of `dataset.cache_config()`.
+        The same image with a different view (or features with a different provenance) gets a different key.
+        Datasets with overlapping `image_id` must not share a cache.
 
         Args:
             dataset (ImageDataset | FeatureDataset): Dataset with `image_id` column in metadata.
-            index (int): Positional index of the image in the dataset.
 
         Returns:
-            key (str): Cache key of the image.
+            keys (list[str]): Cache keys of the images in the dataset order.
         """
-        return str(dataset.metadata["image_id"][index])
+        config = json.dumps(dataset.cache_config(), sort_keys=True)
+        digest = hashlib.sha256(config.encode()).hexdigest()[:16]
+        return [f"{image_id}|{digest}" for image_id in dataset.metadata["image_id"]]
 
     def _open_env(self) -> lmdb.Environment:
         assert self.cache_path is not None
@@ -291,26 +306,28 @@ class FeatureCacheMixin(CacheMixin, ModelMixin, ABC, Generic[TDict, TFeature, TM
         """
 
         check_dataset_output(dataset)
-        features = self.extract_with_cache(dataset)
+        features, digest = self.extract_with_cache(dataset)
+        source = self.cache_config() | {"dataset": dataset.cache_config(), "model_hash": digest}
 
         return FeatureDataset(
             metadata=dataset.metadata,
             features=features,
             col_label=dataset.col_label,
+            source=source,
         )
 
-    def extract_with_cache(self, dataset: ImageDataset) -> TFeature:
-
+    def extract_with_cache(self, dataset: ImageDataset) -> tuple[TFeature, str | None]:
         # Handle the case when cache is not required
         if self.cache_path is None:
             loader = self.make_loader(dataset)
             feats = []
+            digest = try_model_hash(self.model, "The model hash is not stored in the features source.")
             with self.model_on_device():
                 for batch in tqdm(loader, mininterval=1, ncols=100):
                     feats.append(self.process_batch(batch))
-            return self.cat_features_model(feats)
+            return self.cat_features_model(feats), digest
 
-        keys = [self.get_key(dataset, i) for i in range(len(dataset))]
+        keys = self.get_keys(dataset)
 
         # Load the cache (closed automatically, also on errors)
         with self._open_env() as env:
@@ -348,8 +365,11 @@ class FeatureCacheMixin(CacheMixin, ModelMixin, ABC, Generic[TDict, TFeature, TM
                     # Entries written by earlier versions can still hold the whole batch.
                     outputs.append(_compact_feature(pickle.loads(val)))
 
+            # Stored by check_model_hash when the entries were computed
+            digest = read_model_hash(env)
+
         # Merge the extracted features
-        return self.cat_features_dictionary(outputs)
+        return self.cat_features_dictionary(outputs), digest
 
     def process_batch(self, batch: TBatch) -> TModel:
         return self.forward_batch(batch)
