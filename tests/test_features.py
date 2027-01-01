@@ -202,7 +202,8 @@ def test_feature_cache_version(dataset_deep, tmp_path):
     del config["version"]
     with extractor._open_env() as env:
         write_cache_config(env, CONFIG_KEY, config)
-    extractor(dataset_deep)
+    with pytest.raises(ValueError):
+        extractor(dataset_deep)
 
 
 def test_feature_cache_views_share_cache(metadata, tmp_path):

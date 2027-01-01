@@ -67,7 +67,7 @@ def check_cache_config(env: lmdb.Environment, key: bytes, config: dict) -> None:
     """
     Validate that the cache was created with the same config.
     On the first use, the config is stored in the cache. On later uses, it is compared with the stored one.
-    Caches created before versions were stored are treated as version 1.
+    Caches created before versions were stored are rejected, because their entries use different keys.
 
     Args:
         env (lmdb.Environment): Opened LMDB cache.
@@ -81,7 +81,14 @@ def check_cache_config(env: lmdb.Environment, key: bytes, config: dict) -> None:
     if stored is None:
         write_cache_config(env, key, config)
         return
-    stored = {"version": 1} | stored
+    stored_version = stored.get("version")
+    current_version = config.get("version")
+    if stored_version != current_version:
+        raise ValueError(
+            f"Cache at {env.path()} has version {stored_version}, but the current version is {current_version}. "
+            "It was created by a different version of the code and cannot be reused. "
+            "Delete it or use a different cache_path."
+        )
     if stored != config:
         raise ValueError(
             f"Cache at {env.path()} was created with config {stored}, "
