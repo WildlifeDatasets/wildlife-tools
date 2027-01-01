@@ -19,6 +19,7 @@ from .objective import (
     NormalizedSoftmaxLoss,
     NPairsLoss,
     NTXentLoss,
+    PerInstanceTemperatureScalingLoss,
     PNPLoss,
     ProxyAnchorLoss,
     ProxyNCALoss,
