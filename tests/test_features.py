@@ -229,7 +229,11 @@ def test_feature_source(metadata, tmp_path):
     extractor = DeepFeatures(model, num_workers=0, cache_path=tmp_path)
     assert extractor(dataset).source == source
     assert extractor(dataset).source == source
-    assert DataToMemory()(dataset).source == {"class": "DataToMemory", "dataset": {"view": "bbox"}}
+    assert DataToMemory(config_tag="resize64")(dataset).source == {
+        "class": "DataToMemory",
+        "tag": "resize64",
+        "dataset": {"view": "bbox"},
+    }
 
 
 def test_feature_cache_lazy_load(dataset_deep, tmp_path):
