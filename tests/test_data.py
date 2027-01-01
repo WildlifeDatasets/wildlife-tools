@@ -3,16 +3,17 @@ import os
 import pytest
 from PIL.Image import Image
 from torch import Tensor
+from wildlife_datasets.datasets import WildlifeDataset
 
-from wildlife_tools.data import FeatureDataset, WildlifeDataset
+from wildlife_tools.data import FeatureDataset, ImageDataset
 
-load_options_ok = ["full", "crop_black"]
-load_options_error = ["full_mask", "full_hide", "bbox", "bbox_mask", "bbox_hide"]
+load_options_ok = [None, "crop_black"]
+load_options_error = ["foreground", "background", "bbox", "foreground_crop", "background_crop"]
 
 
 @pytest.mark.parametrize("img_load", load_options_ok)
 def test_wildlife_dataset_img_load_ok(metadata, img_load):
-    dataset = WildlifeDataset(**metadata, img_load=img_load)
+    dataset = ImageDataset(WildlifeDataset(metadata["root"], metadata["metadata"], view=img_load))
     assert len(dataset) == 4
     assert isinstance(dataset[0][0], Image)
     assert isinstance(dataset.num_classes, int)
@@ -21,15 +22,7 @@ def test_wildlife_dataset_img_load_ok(metadata, img_load):
 @pytest.mark.parametrize("img_load", load_options_error)
 def test_wildlife_dataset_img_load_error(metadata, img_load):
     with pytest.raises(ValueError):
-        dataset = WildlifeDataset(**metadata, img_load=img_load)
-        dataset[0]
-
-
-def test_wildlife_dataset_no_label(metadata):
-    dataset = WildlifeDataset(**metadata, load_label=False)
-    assert len(dataset) == 4
-    assert isinstance(dataset[0], Image)
-    assert isinstance(dataset.num_classes, int)
+        WildlifeDataset(metadata["root"], metadata["metadata"], view=img_load)
 
 
 def test_deep_feature_dataset(dataset, features_deep):
@@ -39,8 +32,8 @@ def test_deep_feature_dataset(dataset, features_deep):
     assert isinstance(dataset.num_classes, int)
 
 
-def test_sift_feature_dataset_save_load(dataset, features_sift):
-    a = FeatureDataset(features_sift, metadata=dataset.metadata)
+def test_local_feature_dataset_save_load(dataset, features_aliked):
+    a = FeatureDataset(features_aliked, metadata=dataset.metadata)
     a.save("test.pkl")
     b = FeatureDataset.from_file("test.pkl")
 
@@ -49,13 +42,30 @@ def test_sift_feature_dataset_save_load(dataset, features_sift):
     os.remove("test.pkl")
 
 
-# Compatibility with wildlife-datasets
-def test_wildlife_datasets_load1(wd_dataset_deep):
-    assert len(wd_dataset_deep) == 4
-    assert isinstance(wd_dataset_deep[0][0], Tensor)
-    assert isinstance(wd_dataset_deep.num_classes, int)
+@pytest.mark.parametrize("dataset_name", ["dataset_deep", "dataset_deep_view"])
+def test_image_dataset_load(dataset_name, request):
+    dataset = request.getfixturevalue(dataset_name)
+    assert len(dataset) == 4
+    assert isinstance(dataset[0][0], Tensor)
+    assert isinstance(dataset.num_classes, int)
 
 
-def test_wildlife_datasets_load2(wd_dataset_deep_no_labels):
-    assert len(wd_dataset_deep_no_labels) == 4
-    assert isinstance(wd_dataset_deep_no_labels[0], Tensor)
+def test_raw_wildlife_dataset_load(wd_dataset_raw):
+    assert len(wd_dataset_raw) == 4
+    assert isinstance(wd_dataset_raw[0].image, Image)
+
+
+def test_image_dataset_checks_catalogue(metadata):
+    wd_dataset = WildlifeDataset(metadata["root"], metadata["metadata"])
+    wd_dataset.df.loc[1, "image_id"] = wd_dataset.df.loc[0, "image_id"]
+    with pytest.raises(ValueError, match="Image ID not unique"):
+        ImageDataset(wd_dataset)
+
+
+def test_feature_dataset_source_save_load(dataset, tmp_path):
+    source = {"class": "Extractor", "dataset": {"view": None}, "model_hash": "abc"}
+    a = FeatureDataset([1, 2, 3, 4], metadata=dataset.metadata, source=source)
+    a.save(str(tmp_path / "features.pkl"))
+    b = FeatureDataset.from_file(str(tmp_path / "features.pkl"))
+    assert b.source == source
+    assert b.cache_config() == {"source": source}

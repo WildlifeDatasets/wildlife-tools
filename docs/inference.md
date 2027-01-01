@@ -6,10 +6,11 @@ Feature extractors extract feature vectors from images. These features are used 
 
 ### Create dataset
 
-The simplest way is to use some dataset from the [WildlifeDataset](https://github.com/WildlifeDatasets/wildlife-datasets) library. Here, we use the [MacaqueFaces](https://github.com/clwitham/MacaqueFaces/) dataset. We specify that we want to apply transform `transform`. It is also possible to [load bounding boxes](https://wildlifedatasets.github.io/wildlife-datasets/wildlife_dataset/) or segmentation masks if provided.
+The simplest way is to use some dataset from the [WildlifeDataset](https://github.com/WildlifeDatasets/wildlife-datasets) library. Here, we use the [MacaqueFaces](https://github.com/clwitham/MacaqueFaces/) dataset. We wrap it by `ImageDataset`, which returns the image and its integer label, and applies the torchvision transform `transform`. It is also possible to [load bounding boxes](https://wildlifedatasets.github.io/wildlife-datasets/wildlife_dataset/) or segmentation masks if provided, for example by `MacaqueFaces(root, view="bbox")`. This view is applied before the transform from `ImageDataset`.
 
 ```Python
-from wildlife_datasets.datasets import MacaqueFaces 
+from wildlife_datasets.datasets import MacaqueFaces
+from wildlife_tools.data import ImageDataset
 import torchvision.transforms as T
 
 root = "data/MacaqueFaces"
@@ -20,12 +21,8 @@ transform = T.Compose([
 ])
 
 MacaqueFaces.get_data(root)
-dataset = MacaqueFaces(
-    root,
-    transform=transform,
-    load_label=True,
-    factorize_label=True,
-)
+wildlife_dataset = MacaqueFaces(root)
+dataset = ImageDataset(wildlife_dataset, transform=transform)
 ```
 
 Optionally, split the dataset into the database and query sets. The following split is performed so that both sets contains two individuals, each with ten images.
@@ -160,29 +157,54 @@ extractor = DeepFeatures(backbone, device='cuda')
 features = extractor(dataset)
 ```
 
-### Local features
-
-There are multiple local feature extractors including Aliked, DISK, SuperPoint and SIFT.
+Use `lazy_load` to avoid initializing the model until it is actually required. This is especially useful when features may be retrieved from the [cache](./caching.md), in which case the model does not need to be loaded at all.
 
 ```Python
-from wildlife_tools.features import AlikedExtractor, DiskExtractor, SiftExtractor, SuperPointExtractor
+import functools
+
+extractor = DeepFeatures.lazy_load(
+    functools.partial(AutoModel.from_pretrained, 'conservationxlabs/miewid-msv3', trust_remote_code=True),
+    device='cuda',
+)
+```
+
+### Local features
+
+Local feature extractors detect keypoints and compute their descriptors. They are based on [Kornia](https://kornia.readthedocs.io/) and their features are matched by `MatchLightGlue` with the corresponding `features` argument.
+
+| Extractor | `MatchLightGlue(features=...)` |
+|---|---|
+| `AlikedExtractor` | `'aliked'` |
+| `DiskExtractor` | `'disk'` |
+| `SiftExtractor` | `'sift'` |
+| `XFeatExtractor` | `'xfeat'` |
+| `DeDoDeExtractor(descriptor='B')` | `'dedodeb'` |
+| `DeDoDeExtractor(descriptor='G')` | `'dedodeg'` |
+| `DoGHardNetExtractor()` | `'doghardnet'` |
+| `DoGHardNetExtractor(affnet=True)` | `'dog_affnet_hardnet'` |
+| `KeyNetAffNetHardNetExtractor` | `'keynet_affnet_hardnet'` |
+
+```Python
+from wildlife_tools.features import AlikedExtractor, DiskExtractor, DoGHardNetExtractor, XFeatExtractor
 
 device = 'cuda'
+num_workers = 4
 
-extractor = AlikedExtractor(device=device)
+extractor = AlikedExtractor(device=device, num_workers=num_workers)
 features = extractor(dataset)
 
-extractor = DiskExtractor(device=device)
+extractor = DiskExtractor(device=device, num_workers=num_workers)
 features = extractor(dataset)
 
-extractor = SuperPointExtractor(device=device)
+extractor = DoGHardNetExtractor(device=device, num_workers=num_workers)
 features = extractor(dataset)
 
-extractor = SiftExtractor(device=device)
+extractor = XFeatExtractor(device=device, num_workers=num_workers)
 features = extractor(dataset)
 ```
 
-For possible keywords, look at their [definitions](https://github.com/WildlifeDatasets/wildlife-tools/blob/main/wildlife_tools/features/local.py).
+Image loading is often the bottleneck of local feature extraction. Using multiple workers (`num_workers`) for data loading speeds up the extraction significantly. Images can also be processed in batches (`batch_size`), but only if all images have the same size, for example after resizing.
+
 
 
 
@@ -205,21 +227,21 @@ sim = similarity(query, database)
 
 The `similarity.pairwise` module provides tools and methods for calculating pairwise matching similarity scores. At its core, the `MatchPairs` base class offers pairwise matching with support for batch processing, making it essential for neural network-based matching. Specific implementations of of `MatchPairs` are:
 
-- `MatchLightGlue`: It uses the LightGlue model, a lightweight neural matching that uses extracted SIFT, DISK, ALIKED or SuperPoint keypoints and descriptors.
-- `MatchLOFTR`: It uses the LOFTR (Local Feature TRansformer) model, which performs descriptor-free matching using directly pair of images.
+- `MatchLightGlue`: It uses the LightGlue model, a lightweight neural matching that uses keypoints and descriptors from the [local feature extractors](#local-features).
+- `MatchLOFTR`: It uses the LOFTR (Local Feature TRansformer) model, which performs descriptor-free matching using directly pair of images. Pretrained models `'outdoor'` (default, trained on MegaDepth), `'indoor'` and `'indoor_new'` (trained on ScanNet) are available. `'indoor_new'` is the same model as `'indoor'`, retrained after a fix of its positional encoding.
 
 Outputs from the matchers, such as confidence scores for local matches and keypoints, are processed using collectors from `similarity.pairwise.collectors`. In particular, the `CollectCounts` collector calculates  matching similarity scores by counting significant matches based on given confidence thresholds.
 
-The following example matches all pairs by the SuperGlue matcher with SuperPoint features and calculates similarity scores based on the count of significant matches at confidence thresholds of 0.25, 0.5, and 0.75.
+The following example matches all pairs by the LightGlue matcher with ALIKED features and calculates similarity scores based on the count of significant matches at confidence thresholds of 0.25, 0.5, and 0.75.
 
 ```python
-from wildlife_tools.features import SuperPointExtractor
+from wildlife_tools.features import AlikedExtractor
 from wildlife_tools.similarity import MatchLightGlue, CollectCounts
 
 transform = T.Compose([T.Resize([224, 224]), T.ToTensor()])
 dataset_query.transform, dataset_database.transform = transform, transform
-extractor = SuperPointExtractor()
-matcher = MatchLightGlue(features='superpoint', collector=CollectCounts(thresholds=[0.25, 0.5, 0.75]))
+extractor = AlikedExtractor()
+matcher = MatchLightGlue(features='aliked', collector=CollectCounts(thresholds=[0.25, 0.5, 0.75]))
 output = matcher(extractor(dataset_query), extractor(dataset_database))
 ```
 
@@ -241,9 +263,9 @@ output = matcher(dataset_query, dataset_database)
 The `similarity.calibration` module offers tools to improve the interpretability and utility of similarity scores by calibrating them. Calibration allows similarity scores to be interpreted as probabilities, making them suitable for confidence assessments and thresholding. This also enables the effective ensemble of multiple scores by mapping them onto a common probabilistic scale. We implemented calibration methods
 
   - `LogisticCalibration`: Uses logistic regression to map similarity scores to probabilities, providing a smooth and parametric approach to calibration.
-  - `IsotonicCalibration`: A non-parametric approach that fits isotonic regression. Conceptually similar to score binning.
+  - `IsotonicCalibration`: A non-parametric approach that fits isotonic regression. If the fitted scores have only one distinct value, the calibration uses the observed hit rate without interpolation.
 
-The `reliability_diagram` function allows for visual comparison of calibrated and uncalibrated scores. This tool is helpful for assessing calibration quality, as it visualizes how well the predicted probabilities align with observed outcomes.
+The `reliability_diagram` function allows for visual comparison of calibrated and uncalibrated scores. This tool is helpful for assessing calibration quality, as it visualizes how well the predicted probabilities align with observed outcomes. Probabilities of 0 and 1 count toward the first and last bins. Empty bins are left blank.
 
 ```python
 from wildlife_tools.similarity.calibration import IsotonicCalibration

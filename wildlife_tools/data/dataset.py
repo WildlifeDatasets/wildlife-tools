@@ -1,227 +1,92 @@
-import ast
-import json
 import os
 import pickle
 from collections.abc import Callable, Sequence
+from typing import Any
 
-import cv2
 import numpy as np
 import pandas as pd
-import pycocotools.mask as mask_coco
+import torch
 from PIL import Image
+from wildlife_datasets.datasets import DatasetImage, WildlifeDataset
+
+ItemTransform = Callable[[DatasetImage], Image.Image]
+Transform = Callable[[Image.Image], Any]
 
 
 class ImageDataset:
     """
-    PyTorch-style dataset for a image datasets
+    PyTorch-style wrapper of `WildlifeDataset` from the wildlife-datasets library.
+
+    The view of `dataset` is applied first and crops or masks the image (e.g. `"bbox"` or `"foreground_crop"`).
+    The item transform is applied second. It gets the whole item, including its mask and bounding box, and returns
+    an image. Use it with `view=None` for random crops or background removal during training.
+    The transform is applied last to the resulting image and prepares the model input (e.g. torchvision transforms).
 
     Args:
-        metadata (pd.DataFrame): A pandas dataframe containing image metadata.
-        root (str | None, optional): Root directory if paths in metadata are relative. If None, absolute paths in metadata are used.
-        transform (Callable | None, optional): A function that takes in an image and returns its transformed version.
-        col_path (str, optional): Column name in the metadata containing image file paths.
-        col_label (str, optional): Column name in the metadata containing class labels.
-        load_label (bool, optional): If False, `__getitem__` returns only image instead of (image, label) tuple.
+        dataset (WildlifeDataset): Dataset providing images and metadata.
+        transform (Transform | None, optional): A function that takes in a PIL image and returns its transformed version.
+        item_transform (ItemTransform | None, optional): A function that takes in a `DatasetImage` and returns a PIL image.
+            If None, the image of the item is used.
 
     Attributes:
         labels (np.ndarray): An integers array of ordinal encoding of labels.
         labels_string (np.ndarray): A strings array of original labels.
-        labels_map (dict): A mapping between labels and their ordinal encoding.
+        labels_map (np.ndarray): Original labels indexed by their ordinal encoding.
         num_classes (int): Return the number of unique classes in the dataset.
     """
 
     def __init__(
         self,
-        metadata: pd.DataFrame,
-        root: str | None = None,
-        transform: Callable | None = None,
-        col_path: str = "path",
-        col_label: str = "identity",
-        load_label: bool = True,
+        dataset: WildlifeDataset,
+        transform: Transform | None = None,
+        item_transform: ItemTransform | None = None,
     ):
-        self.metadata = metadata.reset_index(drop=True)
-        self.root = root
+        self.dataset = dataset
+        self.dataset.check_catalogue(self.dataset.df)
         self.transform = transform
-        self.col_path = col_path
-        self.col_label = col_label
-        self.load_label = load_label
-        self.labels, self.labels_map = pd.factorize(self.metadata[self.col_label].values)
+        self.item_transform = item_transform
+        labels = dataset.metadata[dataset.col_label]
+        self.labels, self.labels_map = pd.factorize(labels.to_numpy())
 
     @property
-    def labels_string(self):
-        return self.metadata[self.col_label].astype(str).values
+    def metadata(self) -> pd.DataFrame:
+        return self.dataset.metadata
+
+    def cache_config(self) -> dict:
+        return {"view": self.dataset.view}
 
     @property
-    def num_classes(self):
+    def col_label(self) -> str:
+        return self.dataset.col_label
+
+    @property
+    def labels_string(self) -> np.ndarray:
+        return self.metadata[self.col_label].astype(str).to_numpy()
+
+    @property
+    def num_classes(self) -> int:
         return len(self.labels_map)
 
-    def __len__(self):
-        return len(self.metadata)
+    def __len__(self) -> int:
+        return len(self.dataset)
 
-    def get_image(self, path: str) -> Image.Image:
-        img = cv2.imread(path)
-        if img is None:
-            raise FileNotFoundError(f"Unable to read image at path: {path}")
-        img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-        return Image.fromarray(img)
-
-    def __getitem__(self, idx: int):
-        data = self.metadata.iloc[idx]
-        if self.root:
-            img_path = os.path.join(self.root, data[self.col_path])
+    def __getitem__(self, idx: int) -> tuple[Any, int]:
+        item = self.dataset[idx]
+        if self.item_transform:
+            img = self.item_transform(item)
         else:
-            img_path = data[self.col_path]
-        img = self.get_image(img_path)
-
+            img = item.image
         if self.transform:
             img = self.transform(img)
+        return img, self.labels[idx]
 
-        if self.load_label:
-            return img, self.labels[idx]
-        else:
-            return img
-
-
-class WildlifeDataset(ImageDataset):
-    """
-    PyTorch-style dataset for a datasets from wildlife-datasets library.
-
-    Args:
-        metadata (pd.DataFrame): A pandas dataframe containing image metadata.
-        root (str | None, optional): Root directory if paths in metadata are relative. If None, absolute paths in metadata are used.
-        transform (Callable | None, optional): A function that takes in an image and returns its transformed version.
-        img_load (str, optional): Method to load images.
-            Options: 'full', 'full_mask', 'full_hide', 'bbox', 'bbox_mask', 'bbox_hide',
-                      and 'crop_black'.
-        col_path (str, optional): Column name in the metadata containing image file paths.
-        col_label (str, optional): Column name in the metadata containing class labels.
-        load_label (bool, optional): If False, `__getitem__` returns only image instead of (image, label) tuple.
-
-    Attributes:
-        labels (np.ndarray): An integers array of ordinal encoding of labels.
-        labels_string (np.ndarray): A strings array of original labels.
-        labels_map (dict): A mapping between labels and their ordinal encoding.
-        num_classes (int): Return the number of unique classes in the dataset.
-    """
-
-    def __init__(
-        self,
-        metadata: pd.DataFrame,
-        root: str | None = None,
-        transform: Callable | None = None,
-        img_load: str = "full",
-        col_path: str = "path",
-        col_label: str = "identity",
-        load_label: bool = True,
-    ):
-        self.metadata = metadata.reset_index(drop=True)
-        self.root = root
-        self.transform = transform
-        self.img_load = img_load
-        self.col_path = col_path
-        self.col_label = col_label
-        self.load_label = load_label
-        self.labels, self.labels_map = pd.factorize(self.metadata[self.col_label].values)
-
-    @staticmethod
-    def _crop_to_nonzero(img: Image.Image, mode: str) -> Image.Image:
-        arr = np.asarray(img)
-        if arr.ndim == 2:
-            nonzero = np.argwhere(arr != 0)
-        else:
-            nonzero = np.argwhere(np.any(arr != 0, axis=-1))
-
-        if len(nonzero) == 0:
-            raise ValueError(f"{mode} produced an empty crop.")
-
-        y_min, x_min = nonzero.min(axis=0)[:2]
-        y_max, x_max = nonzero.max(axis=0)[:2]
-        return img.crop((x_min, y_min, x_max + 1, y_max + 1))
-
-    def __getitem__(self, idx: int):
-        data = self.metadata.iloc[idx]
-        if self.root:
-            img_path = os.path.join(self.root, data[self.col_path])
-        else:
-            img_path = data[self.col_path]
-        img = self.get_image(img_path)
-
-        if self.img_load in ["full_mask", "full_hide", "bbox_mask", "bbox_hide", "mask_crop"]:
-            if "segmentation" not in data:
-                raise ValueError(f"{self.img_load} selected but no segmentation found.")
-            if isinstance(data["segmentation"], str):
-                segmentation = ast.literal_eval(data["segmentation"])
-            else:
-                segmentation = data["segmentation"]
-            if isinstance(segmentation, list) or isinstance(segmentation, np.ndarray):
-                # Convert polygon to compressed RLE
-                w, h = img.size
-                rles = mask_coco.frPyObjects([segmentation], h, w)
-                segmentation = mask_coco.merge(rles)
-            if isinstance(segmentation, dict) and (
-                isinstance(segmentation["counts"], list) or isinstance(segmentation["counts"], np.ndarray)
-            ):
-                # Convert uncompressed RLE to compressed RLE
-                h, w = segmentation["size"]
-                segmentation = mask_coco.frPyObjects(segmentation, h, w)
-
-        if self.img_load in ["bbox"]:
-            if "bbox" not in data:
-                raise ValueError(f"{self.img_load} selected but no bbox found.")
-            if isinstance(data["bbox"], str):
-                bbox = json.loads(data["bbox"])
-            else:
-                bbox = data["bbox"]
-
-        # Load full image as it is.
-        if self.img_load == "full":
-            img = img
-
-        # Mask background using segmentation mask.
-        elif self.img_load == "full_mask":
-            if not np.any(pd.isnull(segmentation)):
-                mask = mask_coco.decode(segmentation).astype("bool")
-                img = Image.fromarray(np.asarray(img) * mask[..., np.newaxis])
-
-        # Hide object using segmentation mask
-        elif self.img_load == "full_hide":
-            if not np.any(pd.isnull(segmentation)):
-                mask = mask_coco.decode(segmentation).astype("bool")
-                img = Image.fromarray(np.asarray(img) * ~mask[..., np.newaxis])
-
-        # Crop to bounding box
-        elif self.img_load == "bbox":
-            if not np.any(pd.isnull(bbox)):
-                img = img.crop((bbox[0], bbox[1], bbox[0] + bbox[2], bbox[1] + bbox[3]))
-
-        # Mask background using segmentation mask and crop to bounding box.
-        elif self.img_load == "bbox_mask":
-            if not np.any(pd.isnull(segmentation)):
-                mask = mask_coco.decode(segmentation).astype("bool")
-                img = Image.fromarray(np.asarray(img) * mask[..., np.newaxis])
-                img = self._crop_to_nonzero(img, self.img_load)
-
-        # Hide object using segmentation mask and crop to bounding box.
-        elif self.img_load == "bbox_hide":
-            if not np.any(pd.isnull(segmentation)):
-                mask = mask_coco.decode(segmentation).astype("bool")
-                img = Image.fromarray(np.asarray(img) * ~mask[..., np.newaxis])
-                img = self._crop_to_nonzero(img, self.img_load)
-
-        # Crop black background around images
-        elif self.img_load == "crop_black":
-            img = self._crop_to_nonzero(img, self.img_load)
-
-        else:
-            raise ValueError(f"Invalid img_load argument: {self.img_load}")
-
-        if self.transform:
-            img = self.transform(img)
-
-        if self.load_label:
-            return img, self.labels[idx]
-        else:
-            return img
+    def get_subset(self, idx: Sequence[int] | Sequence[bool] | pd.Series | pd.Index) -> "ImageDataset":
+        subset = self.dataset.get_subset(idx)
+        return ImageDataset(
+            subset,
+            transform=self.transform,
+            item_transform=self.item_transform,
+        )
 
 
 class FeatureDataset:
@@ -233,6 +98,8 @@ class FeatureDataset:
         metadata (pd.DataFrame): A pandas dataframe containing image metadata.
         col_label (str, optional): Column name in the metadata containing class labels.
         load_label (bool, optional): If False, `__getitem__` returns only image instead of (image, label) tuple.
+        source (dict | None, optional): Provenance of the features (extractor config and dataset view),
+            set by the extractors. It is part of the cache keys of matchers.
 
     Attributes:
         labels (np.ndarray): An integers array of ordinal encoding of labels.
@@ -247,6 +114,7 @@ class FeatureDataset:
         metadata: pd.DataFrame,
         col_label: str = "identity",
         load_label: bool = True,
+        source: dict | None = None,
     ):
 
         if len(features) != len(metadata):
@@ -256,6 +124,7 @@ class FeatureDataset:
         self.features = features
         self.metadata = metadata.reset_index(drop=True)
         self.col_label = col_label
+        self.source = source
         self.labels, self.labels_map = pd.factorize(self.metadata[self.col_label].values)
 
     @property
@@ -275,12 +144,28 @@ class FeatureDataset:
     def num_classes(self):
         return len(self.labels_map)
 
+    def get_subset(self, idx: Sequence[int] | Sequence[bool] | pd.Series | pd.Index) -> "FeatureDataset":
+        metadata = self.metadata.loc[idx]
+        positions = metadata.index.tolist()
+        if isinstance(self.features, (np.ndarray, torch.Tensor)):
+            features = self.features[positions]
+        else:
+            features = [self.features[i] for i in positions]
+        return type(self)(
+            features=features,
+            metadata=metadata,
+            col_label=self.col_label,
+            load_label=self.load_label,
+            source=self.source,
+        )
+
     def save(self, path: str):
         data = {
             "features": self.features,
             "metadata": self.metadata,
             "col_label": self.col_label,
             "load_label": self.load_label,
+            "source": self.source,
         }
         dirname = os.path.dirname(path)
         if dirname and not os.path.exists(dirname):
@@ -297,11 +182,8 @@ class FeatureDataset:
                 data.pop(name)
         return cls(**data, **config)
 
-    @classmethod
-    def from_config(cls, config):
-        config = dict(config)
-        path = config.pop("path")
-        return cls.from_file(path, **config)
+    def cache_config(self) -> dict:
+        return {"source": self.source}
 
 
 class FeatureDatabase(FeatureDataset):

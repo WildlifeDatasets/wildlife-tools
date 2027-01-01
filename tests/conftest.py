@@ -1,18 +1,43 @@
 import multiprocessing as mp
 import os
 
+import kornia.feature as KF
 import numpy as np
 import pandas as pd
 import pytest
 import timm
+import torch
 import torchvision.transforms as T
+from transformers import AutoImageProcessor, AutoModel, CLIPModel, CLIPProcessor
 from wildlife_datasets import datasets
 
 from wildlife_tools.data import ImageDataset
-from wildlife_tools.features import DeepFeatures, SiftExtractor, SuperPointExtractor
-from wildlife_tools.similarity import CosineSimilarity, MatchLightGlue
+from wildlife_tools.features import AlikedExtractor, ClipFeatures, DeepFeatures, DinoFeatures
+from wildlife_tools.similarity import CosineSimilarity
 
 mp.set_start_method("spawn", force=True)
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--run-extra-models",
+        action="store_true",
+        default=False,
+        help="Run tests that download additional models (DISK, ALIKED, LightGlue).",
+    )
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line("markers", "extra_models: test downloads additional models, run with --run-extra-models")
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if config.getoption("--run-extra-models"):
+        return
+    skip = pytest.mark.skip(reason="needs --run-extra-models")
+    for item in items:
+        if "extra_models" in item.keywords:
+            item.add_marker(skip)
 
 
 @pytest.fixture(scope="session")
@@ -33,26 +58,38 @@ def backbone():
 
 
 @pytest.fixture(scope="session")
-def dataset(metadata):
-    return ImageDataset(**metadata)
+def wd_dataset(metadata):
+    return datasets.WildlifeDataset(metadata["root"], metadata["metadata"])
 
 
 @pytest.fixture(scope="session")
-def dataset_deep(metadata):
+def dataset(wd_dataset):
+    return ImageDataset(wd_dataset)
+
+
+@pytest.fixture(scope="session")
+def dataset_deep(wd_dataset):
     transform = T.Compose([T.Resize([224, 224]), T.ToTensor()])
-    return ImageDataset(**metadata, transform=transform)
+    return ImageDataset(wd_dataset, transform=transform)
 
 
 @pytest.fixture(scope="session")
-def dataset_lightglue(metadata):
+def dataset_deep_view(metadata):
+    wd_dataset = datasets.WildlifeDataset(metadata["root"], metadata["metadata"], view="crop_black")
     transform = T.Compose([T.Resize([224, 224]), T.ToTensor()])
-    return ImageDataset(**metadata, transform=transform)
+    return ImageDataset(wd_dataset, transform=transform)
 
 
 @pytest.fixture(scope="session")
-def dataset_loftr(metadata):
+def dataset_lightglue(wd_dataset):
+    transform = T.Compose([T.Resize([224, 224]), T.ToTensor()])
+    return ImageDataset(wd_dataset, transform=transform)
+
+
+@pytest.fixture(scope="session")
+def dataset_loftr(wd_dataset):
     transform = T.Compose([T.Resize([224, 224]), T.Grayscale(), T.ToTensor()])
-    return ImageDataset(**metadata, transform=transform, load_label=True)
+    return ImageDataset(wd_dataset, transform=transform)
 
 
 @pytest.fixture(scope="session")
@@ -72,26 +109,48 @@ def extractor_cached(backbone, cache_dir):
 
 
 @pytest.fixture(scope="session")
-def extractor_sift():
-    return SiftExtractor()
+def extractor_clip():
+    model = CLIPModel.from_pretrained("openai/clip-vit-base-patch32").vision_model
+    processor = CLIPProcessor.from_pretrained("openai/clip-vit-base-patch32")
+    return ClipFeatures(model=model, processor=processor)
 
 
 @pytest.fixture(scope="session")
-def extractor_sift_cached(cache_dir):
-    cache_path = cache_dir / "features_sift.pkl"
-    return SiftExtractor(cache_path=cache_path)
+def extractor_dino():
+    model = AutoModel.from_pretrained("facebook/dinov2-small")
+    processor = AutoImageProcessor.from_pretrained("facebook/dinov2-small")
+    return DinoFeatures(model=model, processor=processor)
+
+
+class RandomAlikedExtractor(AlikedExtractor):
+    def build_model(self) -> torch.nn.Module:
+        torch.manual_seed(0)
+        return KF.ALIKED(
+            self.model_name,
+            max_num_keypoints=self.max_num_keypoints,
+            detection_threshold=self.detection_threshold,
+            nms_radius=self.nms_radius,
+        )
 
 
 @pytest.fixture(scope="session")
-def features_sift(dataset_lightglue):
-    extractor = SiftExtractor()
-    return extractor(dataset_lightglue)
+def random_aliked_cls():
+    return RandomAlikedExtractor
 
 
 @pytest.fixture(scope="session")
-def features_superpoint(dataset_lightglue):
-    extractor = SuperPointExtractor()
-    return extractor(dataset_lightglue)
+def extractor_aliked():
+    return RandomAlikedExtractor(device="cpu")
+
+
+@pytest.fixture(scope="session")
+def extractor_aliked_cached(cache_dir):
+    return RandomAlikedExtractor(device="cpu", cache_path=cache_dir / "features_aliked_random")
+
+
+@pytest.fixture(scope="session")
+def features_aliked(dataset_lightglue, extractor_aliked):
+    return extractor_aliked(dataset_lightglue)
 
 
 @pytest.fixture(scope="session")
@@ -106,31 +165,5 @@ def similarity_deep(features_deep):
 
 
 @pytest.fixture(scope="session")
-def similarity_sift(features_sift):
-    similarity = MatchLightGlue(features="sift", descriptor_dim=128, thresholds=[0.5])
-    return similarity(features_sift, features_sift)
-
-
-@pytest.fixture(scope="session")
-def similarity_superpoint(features_superpoint):
-    similarity = MatchLightGlue(features="sift", descriptor_dim=128, thresholds=[0.5])
-    return similarity(features_superpoint, features_superpoint)
-
-
-@pytest.fixture(scope="session")
-def wd_dataset(metadata):
-    return datasets.WildlifeDataset(metadata["root"], metadata["metadata"], load_label=True, factorize_label=True)
-
-
-@pytest.fixture(scope="session")
-def wd_dataset_deep(metadata):
-    transform = T.Compose([T.Resize([224, 224]), T.ToTensor()])
-    return datasets.WildlifeDataset(
-        metadata["root"], metadata["metadata"], transform=transform, load_label=True, factorize_label=True
-    )
-
-
-@pytest.fixture(scope="session")
-def wd_dataset_deep_no_labels(metadata):
-    transform = T.Compose([T.Resize([224, 224]), T.ToTensor()])
-    return datasets.WildlifeDataset(metadata["root"], metadata["metadata"], transform=transform)
+def wd_dataset_raw(metadata):
+    return datasets.WildlifeDataset(metadata["root"], metadata["metadata"])
