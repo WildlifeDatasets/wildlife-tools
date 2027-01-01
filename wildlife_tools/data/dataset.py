@@ -163,11 +163,6 @@ class FeatureDataset:
             data = pickle.load(file)
         return cls(**data, **config)
 
-    @classmethod
-    def from_config(cls, config):
-        path = config.pop("path")
-        return cls.load(path, **config)
-
     def cache_config(self) -> dict:
         return {"source": self.source}
 
