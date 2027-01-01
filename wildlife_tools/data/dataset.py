@@ -98,7 +98,7 @@ class FeatureDataset:
         col_label (str, optional): Column name in the metadata containing class labels.
         load_label (bool, optional): If False, `__getitem__` returns only image instead of (image, label) tuple.
         source (dict | None, optional): Provenance of the features (extractor config and dataset view),
-            set by the extractors. It is part of the cache config of matchers.
+            set by the extractors. It is part of the cache keys of matchers.
 
     Attributes:
         labels (np.ndarray): An integers array of ordinal encoding of labels.

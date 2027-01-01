@@ -99,7 +99,7 @@ class MatchPairs(CacheMixin, ModelMixin, Matcher[FeatureDataset | ImageDataset])
             collector (Collector | None, optional): Collector object used for storing results.
             cache_path (str, optional): Path for cached pair matches. No caching for None.
                 Cache stores raw matches, so it is independent of the collector, but it must be
-                unique for each matcher configuration and each feature extractor.
+                unique for each matcher configuration. Features from different extractors can share it.
             config_tag (str, optional): Free-form tag stored in the cache config. Reusing cache_path with a
                 different tag raises an error. The provenance of input features (`FeatureDataset.source`)
                 is part of the cache keys. Changes of the image transform of an `ImageDataset` input
