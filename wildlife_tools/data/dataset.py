@@ -41,6 +41,7 @@ class ImageDataset:
         item_transform: ItemTransform | None = None,
     ):
         self.dataset = dataset
+        self.dataset.check_catalogue(self.dataset.df)
         self.transform = transform
         self.item_transform = item_transform
         labels = dataset.metadata[dataset.col_label]
